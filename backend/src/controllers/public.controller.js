@@ -164,73 +164,159 @@ async function publicCreateOrder(req, res) {
   }
 }
 
+// Order statuses a website order can still be paid from.
+const PAYABLE_STATUSES = ['pending-payment', 'pending', 'payment_identified'];
+
+/** Load a web-client order, or null. */
+async function loadWebOrder(orderId) {
+  const { rows } = await db.pgQuery(
+    `SELECT order_id, phone_number, client_id, status, custom_fields FROM orders WHERE order_id=$1 AND client_id=$2`,
+    [orderId, WEB_CLIENT_ID]
+  );
+  return rows[0] || null;
+}
+
+/** The price recorded when the order was taken, or null when unknown. */
+function expectedPrice(cf) {
+  const raw = cf?.service_price ?? cf?.price;
+  const n = Number(String(raw ?? '').replace(/[^0-9.]/g, ''));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /**
- * POST /public/orders/:id/payment — record a confirmed online (card) payment.
- * Called only by the web FE's server after it has verified a Stripe webhook
- * signature; guarded by the same x-api-key as every /public route.
- * Body: { amount, currency, provider, reference }
- *   amount    — in major units (e.g. 2990 for LKR 2,990)
- *   reference — provider payment id (Stripe PaymentIntent / Checkout Session)
+ * POST /public/orders/:id/payable — can this order take a card payment now?
+ * Asked by the website BEFORE it opens Stripe Checkout, so a customer is never
+ * sent to pay for an order the CRM can't record (missing, already paid, CRM
+ * down — the website treats any non-2xx as "don't take the payment").
+ * Response: { ok, payable, reason?, price }
+ */
+async function publicPayable(req, res) {
+  const orderId = String(req.params.id || '');
+  try {
+    const order = await loadWebOrder(orderId);
+    if (!order) return res.status(404).json({ error: 'Order not found', payable: false });
+    const cf = order.custom_fields || {};
+    const price = expectedPrice(cf);
+    if (PAID_STATUSES.includes(order.status) || cf.online_payment?.status === 'captured') {
+      return res.json({ ok: true, payable: false, reason: 'already_paid', price });
+    }
+    if (!PAYABLE_STATUSES.includes(order.status)) {
+      return res.json({ ok: true, payable: false, reason: `status_${order.status}`, price });
+    }
+    res.json({ ok: true, payable: true, price });
+  } catch (e) {
+    console.error('[PUBLIC-PAYABLE]', e.message);
+    res.status(500).json({ error: 'Could not check order' });
+  }
+}
+
+/**
+ * POST /public/orders/:id/payment — record an online (Stripe) card payment, in
+ * stages that keep the customer from being charged for anything the CRM did
+ * not record. Called only by the website's server after it has verified the
+ * Stripe webhook signature; guarded by x-api-key like every /public route.
  *
- * Idempotent: Stripe retries webhooks, so a second call for an already-paid
- * order (same reference) is a no-op success.
+ * Body: { stage, reference, amount, currency, provider, reason? }
+ *   stage 'authorized' — the card is HELD, not charged. Validates the order
+ *     (exists, still payable, amount equals the order price) and records the
+ *     hold. The website charges the card only after this succeeds; 404/409
+ *     tell it to release the hold instead.
+ *   stage 'captured'   — the money was taken. Marks the order paid and runs
+ *     the same side effects as an owner marking it paid.
+ *   stage 'released'   — the hold was cancelled; nothing was charged.
+ * Every stage is idempotent on `reference` (Stripe retries webhooks).
+ * amount is in major units (e.g. 2990 for LKR 2,990).
  */
 async function publicConfirmPayment(req, res) {
   const orderId = String(req.params.id || '');
-  const { amount, currency, provider, reference } = req.body || {};
+  const { amount, currency, provider, reference, reason } = req.body || {};
+  const stage = req.body?.stage || 'captured';
   const paidAmount = Number(amount);
-  if (!orderId || !reference || !Number.isFinite(paidAmount) || paidAmount <= 0) {
-    return res.status(400).json({ error: 'order id, amount and reference required' });
+  if (!orderId || !reference || !['authorized', 'captured', 'released'].includes(stage)) {
+    return res.status(400).json({ error: 'order id, reference and a valid stage required' });
+  }
+  if (stage !== 'released' && (!Number.isFinite(paidAmount) || paidAmount <= 0)) {
+    return res.status(400).json({ error: 'amount required' });
   }
 
   try {
-    const { rows } = await db.pgQuery(
-      `SELECT order_id, phone_number, client_id, status, custom_fields FROM orders WHERE order_id=$1 AND client_id=$2`,
-      [orderId, WEB_CLIENT_ID]
-    );
-    const order = rows[0];
+    const order = await loadWebOrder(orderId);
     if (!order) return res.status(404).json({ error: 'Order not found' });
 
     const cf = order.custom_fields || {};
-    if (cf.online_payment?.reference === reference) {
-      return res.json({ ok: true, order_id: orderId, already_recorded: true });
+    const current = cf.online_payment || null;
+    const sameRef = current?.reference === reference;
+    const now = new Date().toISOString();
+    const save = (online_payment, extra = {}) =>
+      db.updateOrderCustomFields(orderId, { ...cf, ...extra, online_payment });
+
+    if (stage === 'released') {
+      if (sameRef && current.status !== 'captured') {
+        await save({ ...current, status: 'released', released_at: now, ...(reason && { release_reason: String(reason).slice(0, 200) }) });
+      }
+      return res.json({ ok: true, order_id: orderId });
     }
 
-    const expected = cf.service_price != null ? Number(cf.service_price) : null;
-    const mismatch = expected != null && expected !== paidAmount;
-    const now = new Date().toISOString();
-
-    const updated = {
-      ...cf,
-      online_payment: {
+    if (stage === 'authorized') {
+      if (sameRef) return res.json({ ok: true, order_id: orderId, already_recorded: true });
+      if (PAID_STATUSES.includes(order.status) || current?.status === 'captured') {
+        return res.status(409).json({ error: 'Already paid' });
+      }
+      if (!PAYABLE_STATUSES.includes(order.status)) {
+        return res.status(409).json({ error: `Order is ${order.status}` });
+      }
+      const expected = expectedPrice(cf);
+      if (expected != null && expected !== paidAmount) {
+        console.warn(`[PUBLIC-PAYMENT] ${orderId}: card hold ${paidAmount} != order price ${expected}, refusing`);
+        return res.status(409).json({ error: 'Amount mismatch', expected });
+      }
+      await save({
         provider: provider || 'stripe',
         reference,
         amount: paidAmount,
         currency: (currency || 'lkr').toUpperCase(),
-        paid_at: now,
-        ...(mismatch && { expected_amount: expected }),
-      },
-      // Same shape the AI receipt reader writes, so income-summary counts it.
+        status: 'authorized',
+        authorized_at: now,
+      });
+      return res.json({ ok: true, order_id: orderId });
+    }
+
+    // stage === 'captured'
+    if (sameRef && current.status === 'captured') {
+      return res.json({ ok: true, order_id: orderId, already_recorded: true });
+    }
+    if (current && !sameRef && current.status === 'captured') {
+      // A second, different card payment for an already card-paid order. The
+      // money is taken, so record it loudly rather than drop it.
+      console.error(`[PUBLIC-PAYMENT] ${orderId}: second captured payment ${reference} (first ${current.reference})`);
+    }
+    const expected = expectedPrice(cf);
+    const mismatch = expected != null && expected !== paidAmount;
+    await save({
+      ...(sameRef ? current : {}),
+      provider: provider || 'stripe',
+      reference,
+      amount: paidAmount,
+      currency: (currency || 'lkr').toUpperCase(),
+      status: 'captured',
+      captured_at: now,
+      ...(mismatch && { expected_amount: expected }),
+    }, {
+      // Same shape the AI receipt reader writes, so income counts it.
       payment_identified: {
         amount: String(paidAmount),
         date: now.slice(0, 10),
         bank: provider === 'stripe' || !provider ? 'Stripe (card)' : provider,
         ref: reference,
       },
-    };
-    await db.updateOrderCustomFields(orderId, updated);
+    });
 
-    // Never downgrade an order that has already moved past payment.
     const alreadyPaid = PAID_STATUSES.includes(order.status);
     if (!alreadyPaid) {
       await db.pgQuery(`UPDATE orders SET status='payment_received' WHERE order_id=$1`, [orderId]);
     }
-
     res.json({ ok: true, order_id: orderId, amount_mismatch: mismatch });
 
-    if (mismatch) {
-      console.warn(`[PUBLIC-PAYMENT] ${orderId}: paid ${paidAmount} but order price is ${expected}`);
-    }
     if (!alreadyPaid) {
       // Same side effects as an owner marking the order paid in the CRM
       // (orders.controller updateStatus): freeze the sale credit (income reads
@@ -248,7 +334,7 @@ async function publicConfirmPayment(req, res) {
     }
   } catch (e) {
     console.error('[PUBLIC-PAYMENT]', e.message);
-    res.status(500).json({ error: 'Could not record payment' });
+    if (!res.headersSent) res.status(500).json({ error: 'Could not record payment' });
   }
 }
 
@@ -309,4 +395,4 @@ async function publicDeepMatch(req, res) {
   }
 }
 
-module.exports = { publicChart, publicCreateOrder, publicConfirmPayment, publicMatch, publicDeepMatch };
+module.exports = { publicChart, publicCreateOrder, publicPayable, publicConfirmPayment, publicMatch, publicDeepMatch };

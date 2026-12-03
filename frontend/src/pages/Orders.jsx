@@ -598,14 +598,20 @@ function OrdersPhone() {
                 const webBadges = cfRow.source === 'web' && (
                   <span className="flex items-center gap-1 flex-wrap">
                     <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-orange-50 border border-orange-200 text-orange-700">🌐 Web</span>
-                    {card && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[11px] font-medium border ${card.expected_amount != null ? 'bg-red-50 border-red-300 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}
-                        title={`Paid ${card.currency} ${card.amount} via ${card.provider} on ${String(card.paid_at || '').slice(0, 10)} · ref ${card.reference}${card.expected_amount != null ? ` · ORDER PRICE WAS ${card.expected_amount}` : ''}`}
-                      >
-                        💳 {card.expected_amount != null ? 'Card: amount mismatch' : 'Paid by card'}
-                      </span>
-                    )}
+                    {card && (() => {
+                      const st = card.status || 'captured';
+                      const look = card.expected_amount != null ? ['bg-red-50 border-red-300 text-red-700', 'Card: amount mismatch']
+                        : st === 'captured'   ? ['bg-emerald-50 border-emerald-200 text-emerald-700', 'Paid by card']
+                        : st === 'authorized' ? ['bg-amber-50 border-amber-300 text-amber-700', 'Card held, not charged yet']
+                        : ['bg-slate-50 border-slate-200 text-slate-600', 'Card hold released (not charged)'];
+                      const when = card.captured_at || card.paid_at || card.authorized_at || card.released_at || '';
+                      return (
+                        <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium border ${look[0]}`}
+                          title={`${st} · ${card.currency} ${card.amount} via ${card.provider} on ${String(when).slice(0, 10)} · ref ${card.reference}${card.expected_amount != null ? ` · ORDER PRICE WAS ${card.expected_amount}` : ''}${card.release_reason ? ` · ${card.release_reason}` : ''}`}>
+                          💳 {look[1]}
+                        </span>
+                      );
+                    })()}
                   </span>
                 );
                 const statusWithBadges = webBadges

@@ -14,6 +14,7 @@ const {
   internalStatus,
   internalVerify,
   internalFile,
+  internalSummary,
 } = require('../controllers/delivery.controller');
 
 // The delivery site proxies every customer hit, so this is per-site, not
@@ -31,5 +32,6 @@ router.use(limiter, deliveryKeyAuth);
 router.get('/:token',        internalStatus);
 router.post('/:token/verify', internalVerify);
 router.get('/:token/file',    internalFile);
+router.get('/:token/summary', internalSummary);
 
 module.exports = router;

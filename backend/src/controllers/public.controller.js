@@ -12,6 +12,7 @@ const db = require('../db');
 const clientRouter = require('../services/clientRouter');
 const { generateOrderId } = require('../services/gemini');
 const { creditIfPaid } = require('../services/salesCredit');
+const { trackView } = require('../services/orderTracking');
 const { calculateVedicChart } = require('../services/vedicChart');
 const { generateTeaserReading } = require('../services/teaserReading');
 const { calculateMatch, matchHash, normalizePerson } = require('../services/matchmaking');
@@ -179,7 +180,10 @@ async function publicCreateOrder(req, res) {
       await db.pgQuery(`UPDATE orders SET notes=$1 WHERE order_id=$2`, [notes, orderId]);
     }
 
-    res.json({ ok: true, order_id: orderId });
+    // The customer's private order page (/r/<token>): status, receipt, report.
+    let token = null;
+    try { token = await require('../services/reportDelivery').ensureToken(orderId, WEB_CLIENT_ID); } catch { /* link is optional */ }
+    res.json({ ok: true, order_id: orderId, track_token: token });
   } catch (e) {
     console.error('[PUBLIC-ORDER]', e.message);
     res.status(500).json({ error: 'Could not create order' });
@@ -440,42 +444,6 @@ function trackFailed(phone) {
 }
 
 const digitsOnly = (v) => String(v ?? '').replace(/\D/g, '');
-const TRACK_DONE = new Set(['delivered', 'done', 'complete']);
-const TRACK_DEAD = new Set(['cancelled', 'refunded']);
-const TRACK_PAID = new Set(['payment_received', 'paid']);
-
-/** Where an order is, in the customer's terms. */
-function trackView(o) {
-  const cf = (typeof o.custom_fields === 'string' ? JSON.parse(o.custom_fields || '{}') : o.custom_fields) || {};
-  const card = cf.online_payment && typeof cf.online_payment === 'object' ? cf.online_payment : null;
-  const slip = cf.payment_identified && typeof cf.payment_identified === 'object' ? cf.payment_identified : null;
-  const cardPaid = card && card.status === 'captured';
-  const released = !!o.delivery_released_at || TRACK_DONE.has(o.status);
-  const paid = cardPaid || TRACK_PAID.has(o.status) || released;
-
-  let stage = 'awaiting_payment';
-  if (TRACK_DEAD.has(o.status)) stage = 'cancelled';
-  else if (released) stage = 'ready';
-  else if (paid) stage = 'preparing';
-  else if (o.status === 'payment_identified') stage = 'payment_checking';
-
-  const first = String(cf.customer_name || '').trim().split(/\s+/)[0] || null;
-  return {
-    order_id: o.order_id,
-    created_at: o.created_at,
-    name: first,
-    service: cf.service_name || cf.selected_service || cf.product || null,
-    amount: Number(cf.price || cf.service_price) || null,
-    stage,
-    paid_via: !paid ? null : cardPaid ? 'card' : 'bank',
-    paid_at: !paid ? null : (card?.captured_at || o.credited_at || slip?.date || null),
-    ready_at: released ? (o.delivery_released_at || null) : null,
-    // The report page has its own phone check; safe to hand out once the
-    // caller has proved the phone number.
-    report_path: o.delivery_token ? `/r/${o.delivery_token}` : null,
-  };
-}
-
 /**
  * POST /public/orders/track — a customer finds their own orders.
  * Body: { phone, order_id? , birth_date? } — phone plus ONE of the other two.

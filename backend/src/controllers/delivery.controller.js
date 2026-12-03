@@ -14,6 +14,7 @@
  *    GET    /:token          → { status, kind, phoneGate, nameHint }
  *    POST   /:token/verify   → { ok } for a supplied last-4 of phone
  *    GET    /:token/file     → streams the freshly rendered PDF
+ *    GET    /:token/summary  → order progress + receipt (same phone gate as the file)
  */
 
 'use strict';
@@ -23,6 +24,7 @@ const resolveClientId = require('../middleware/resolveClientId');
 const delivery        = require('../services/reportDelivery');
 const { renderReportPdf } = require('../services/renderReportPdf');
 const { customerNameFrom } = require('../utils/customerName');
+const { trackView } = require('../services/orderTracking');
 
 function parseJson(v) {
   if (!v) return {};
@@ -184,7 +186,28 @@ async function internalFile(req, res) {
   res.send(rendered.buffer);
 }
 
+/**
+ * The private order page's timeline and receipt. Behind the same last-4
+ * check as the PDF when the order's phone gate is on.
+ */
+async function internalSummary(req, res) {
+  const row = await delivery.getOrderByToken(req.params.token);
+  if (!row) return res.status(404).json({ error: 'not_found' });
+  if (delivery.projectStatus(row).phoneGate) {
+    const last4 = req.get('X-Delivery-Last4') || '';
+    if (!delivery.verifyLast4(row, last4)) return res.status(403).json({ error: 'verification_required' });
+  }
+  const { rows } = await db.pgQuery(
+    `SELECT order_id, status, custom_fields, created_at, credited_at, delivery_token, delivery_released_at
+       FROM orders WHERE order_id = $1`, [row.order_id]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'not_found' });
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(trackView(rows[0]));
+}
+
 module.exports = {
+  internalSummary,
   getDeliveryInfo,
   ensureDeliveryLink,
   releaseDelivery,

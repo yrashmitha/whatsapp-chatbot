@@ -100,9 +100,26 @@ const PAID_STATUSES = ['payment_received', 'paid', 'delivered', 'done', 'complet
  *   a second row for the same person. Guarded on phone AND birth date so one
  *   person's order is never merged into another person's lead.
  */
+/**
+ * A phone number as WhatsApp reports it: digits only, country code first
+ * ("0776891125", "+94 77 689 1125" and "776891125" all become "94776891125").
+ * Website forms get the local format; stored that way, a web order belongs to
+ * a different customer than the same person's WhatsApp chat. Numbers already
+ * carrying another country code are kept as digits. Returns '' if too short.
+ */
+function toWhatsAppPhone(raw) {
+  let d = String(raw ?? '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.length === 10 && d.startsWith('0')) d = '94' + d.slice(1);
+  else if (d.length === 9 && d.startsWith('7')) d = '94' + d;
+  return d.length >= 9 && d.length <= 15 ? d : '';
+}
+
 async function publicCreateOrder(req, res) {
-  const { phone_number, custom_fields, notes, existing_order_id } = req.body || {};
-  if (!phone_number) return res.status(400).json({ error: 'phone_number required' });
+  const { custom_fields, notes, existing_order_id } = req.body || {};
+  if (!req.body?.phone_number) return res.status(400).json({ error: 'phone_number required' });
+  const phone_number = toWhatsAppPhone(req.body.phone_number);
+  if (!phone_number) return res.status(400).json({ error: 'Invalid phone number' });
   if (!custom_fields || typeof custom_fields !== 'object') {
     return res.status(400).json({ error: 'custom_fields object required' });
   }
@@ -129,7 +146,9 @@ async function publicCreateOrder(req, res) {
       [phone_number, WEB_CLIENT_ID]
     );
     if (fields.customer_name) {
-      await db.pgQuery(`UPDATE customers SET name=$1 WHERE phone_number=$2`, [fields.customer_name, phone_number]);
+      // Only fill a blank name: this number may already be a WhatsApp contact,
+      // and a web order is often for someone else (a child, a partner).
+      await db.pgQuery(`UPDATE customers SET name=$1 WHERE phone_number=$2 AND (name IS NULL OR name='')`, [fields.customer_name, phone_number]);
     }
 
     let orderId = null;
@@ -140,11 +159,14 @@ async function publicCreateOrder(req, res) {
       );
       const existing = rows[0];
       if (existing
-          && existing.phone_number === phone_number
+          && toWhatsAppPhone(existing.phone_number) === phone_number
           && existing.status === 'chart_generated'
           && (existing.custom_fields?.birth_date || null) === (fields.birth_date || null)) {
         orderId = existing.order_id;
         await db.updateOrderCustomFields(orderId, { ...(existing.custom_fields || {}), ...fields });
+        if (existing.phone_number !== phone_number) {
+          await db.pgQuery(`UPDATE orders SET phone_number=$1 WHERE order_id=$2`, [phone_number, orderId]);
+        }
       }
     }
 
@@ -395,4 +417,5 @@ async function publicDeepMatch(req, res) {
   }
 }
 
-module.exports = { publicChart, publicCreateOrder, publicPayable, publicConfirmPayment, publicMatch, publicDeepMatch };
+module.exports = {
+  toWhatsAppPhone, publicChart, publicCreateOrder, publicPayable, publicConfirmPayment, publicMatch, publicDeepMatch };

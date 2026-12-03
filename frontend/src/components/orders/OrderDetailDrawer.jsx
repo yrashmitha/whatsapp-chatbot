@@ -325,6 +325,15 @@ export default function OrderDetailDrawer({
               </div>
             ) : (
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 m-0">
+                {(order.phone || order.phone_number) && (
+                  <div className="min-w-0">
+                    <dt className="text-xs" style={{ color: 'var(--text-3)' }}>Phone</dt>
+                    <dd className="text-sm m-0">
+                      <a href={`https://wa.me/${order.phone || order.phone_number}`} target="_blank" rel="noreferrer"
+                        style={{ color: 'var(--accent)' }}>+{order.phone || order.phone_number}</a>
+                    </dd>
+                  </div>
+                )}
                 {Object.entries(cf).filter(([k]) => k !== 'product_id' && k !== 'payment_identified').map(([k, v]) => (
                   <div key={k} className="min-w-0">
                     <dt className="text-xs capitalize" style={{ color: 'var(--text-3)' }}>{k.replace(/_/g, ' ')}</dt>

@@ -815,6 +815,13 @@ export default function OrdersWeb() {
                                   </div>
                                 ) : (
                                   <div className="grid grid-cols-2 gap-x-8 gap-y-1">
+                                    {(o.phone || o.phone_number) && (
+                                      <div className="flex gap-2 text-xs">
+                                        <span className="shrink-0" style={{ color: 'var(--text-3)' }}>Phone:</span>
+                                        <a href={`https://wa.me/${o.phone || o.phone_number}`} target="_blank" rel="noreferrer"
+                                          style={{ color: 'var(--accent)' }}>+{o.phone || o.phone_number}</a>
+                                      </div>
+                                    )}
                                     {Object.entries(cf).filter(([k]) => k !== 'product_id').map(([k, v]) => (
                                       <div key={k} className="flex gap-2 text-xs">
                                         <span className="capitalize shrink-0" style={{ color: 'var(--text-3)' }}>{k.replace(/_/g, ' ')}:</span>

@@ -108,7 +108,12 @@ async function publicCreateOrder(req, res) {
 
   try {
     const client = await clientRouter.getClientById(WEB_CLIENT_ID);
-    if (!client) return res.status(500).json({ error: 'Web client not configured' });
+    if (!client) {
+      // Name the id we looked up (not secret) so a wrong/missing WEB_CLIENT_ID
+      // is obvious from the website's error message and the server log.
+      console.error(`[PUBLIC-ORDER] client '${WEB_CLIENT_ID}' not found (WEB_CLIENT_ID ${process.env.WEB_CLIENT_ID ? 'set' : 'unset, using default'})`);
+      return res.status(500).json({ error: `Web client not configured (looked up '${WEB_CLIENT_ID}')` });
+    }
 
     const fields = { ...custom_fields, source: 'web' };
     const hasService = !!(fields.selected_service || fields.service_price);

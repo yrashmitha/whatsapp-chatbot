@@ -114,10 +114,12 @@ async function exportOrders(req, res) {
   const search    = req.query.search    || '';
   const date_from = req.query.date_from || '';
   const date_to   = req.query.date_to   || '';
+  const source    = req.query.source    || '';
   try {
     const conditions = [];
     const params = [];
     if (clientId)  { params.push(clientId);       conditions.push(`o.client_id=$${params.length}`); }
+    if (source)    { params.push(source);          conditions.push(`o.custom_fields->>'source'=$${params.length}`); }
     if (status)    { params.push(status);          conditions.push(`o.status=$${params.length}`); }
     if (search)    { params.push(`%${search}%`);  conditions.push(`(o.order_id ILIKE $${params.length} OR o.phone_number ILIKE $${params.length})`); }
     if (date_from) { params.push(date_from);       conditions.push(`(o.created_at AT TIME ZONE '${TZ}')::date >= $${params.length}::date`); }
@@ -142,7 +144,8 @@ async function exportOrders(req, res) {
     const cfKeys = [...cfKeySet];
 
     const fixedCols = ['order_id', 'phone_number', 'customer_name', 'status', 'notes', 'created_at', 'client_id'];
-    const escape = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    // Records (card payment, detected slip) as JSON, not "[object Object]".
+    const escape = v => `"${(v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '')).replace(/"/g, '""')}"`;
     const allHeaders = [...fixedCols, ...cfKeys].map(escape).join(',');
 
     const dataRows = r.rows.map(row => {
@@ -577,16 +580,19 @@ const WEB_ACTION_STATUSES = ['pending-payment', 'payment_received'];
 async function webOrdersCount(req, res) {
   const clientId = resolveClientId(req);
   try {
-    const params = [WEB_ACTION_STATUSES];
-    let where = `custom_fields->>'source'='web' AND status = ANY($1)`;
-    if (clientId) { params.push(clientId); where += ` AND client_id=$2`; }
+    // Every web order, grouped by status: `any` decides whether this client
+    // gets a Web Orders tab at all; `total` is what needs action now.
+    const params = [];
+    let where = `custom_fields->>'source'='web'`;
+    if (clientId) { params.push(clientId); where += ` AND client_id=$1`; }
     const r = await db.pgQuery(
       `SELECT status, COUNT(*)::int AS n FROM orders WHERE ${where} GROUP BY status`,
       params
     );
     const byStatus = Object.fromEntries(r.rows.map(row => [row.status, row.n]));
     res.json({
-      total: r.rows.reduce((sum, row) => sum + row.n, 0),
+      any: r.rows.reduce((sum, row) => sum + row.n, 0),
+      total: WEB_ACTION_STATUSES.reduce((sum, st) => sum + (byStatus[st] || 0), 0),
       awaiting_payment: byStatus['pending-payment'] || 0,
       paid: byStatus.payment_received || 0,
     });

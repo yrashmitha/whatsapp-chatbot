@@ -8,6 +8,7 @@ import OrderRemarks from './OrderRemarks';
 import MetaTracking from './MetaTracking';
 import { orderFacts, statusLabel } from './orderView';
 import { SECTION_KIND_LIST } from './sectionReports';
+import { formatFieldValue } from '../../lib/orderFields';
 
 const PAID_STATUSES = ['payment_received', 'paid', 'delivered', 'done', 'complete'];
 
@@ -332,7 +333,7 @@ export default function OrderDetailDrawer({
                         <button type="button" onClick={onProduct}
                           className="underline cursor-pointer bg-transparent border-0 p-0 text-sm text-left"
                           style={{ color: 'var(--accent)' }}>{String(v)}</button>
-                      ) : (typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '-'))}
+                      ) : formatFieldValue(k, v)}
                     </dd>
                   </div>
                 ))}

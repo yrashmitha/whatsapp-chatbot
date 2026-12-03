@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore, isSuperAdmin } from '../stores/auth';
 import { can } from '../lib/permissions';
@@ -34,7 +34,12 @@ const icons = {
   packages:     <IC d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10" />,
   consult:      <IC d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />,
   inquiries:    <IC d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />,
+  web:          <IC d="M21 12a9 9 0 11-18 0 9 9 0 0118 0zM3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 010 18M12 3a15 15 0 000 18" />,
+  more:         <IC d="M19 9l-7 7-7-7" />,
 };
+
+// Always in the bar. Everything else sits under "More" so the bar stays short.
+const PRIMARY = new Set(['/summary', '/chat', '/orders']);
 
 // `perm` mirrors the permission guarding that page's routes. A nav entry
 // without one is reachable by anyone signed in.
@@ -59,11 +64,35 @@ const ALL_NAV = [
   { to: '/web-inquiries', label: 'Web Inquiries', icon: icons.inquiries, adminOnly: true },
 ];
 
+function CountBadge({ n, color = '#ef4444' }) {
+  if (!(n > 0)) return null;
+  return (
+    <span className="flex items-center justify-center text-[10px] font-bold text-white rounded-full"
+      style={{ background: color, minWidth: '16px', height: '16px', padding: '0 4px' }}>
+      {n > 99 ? '99+' : n}
+    </span>
+  );
+}
+
 export default function Layout({ children, hideNavOnMobile = false }) {
   const { user, logout, selectedClientId, setSelectedClientId } = useAuthStore();
   const { theme, toggle } = useThemeStore();
   const superAdmin = isSuperAdmin(user);
   const navigate = useNavigate();
+  const location = useLocation();
+  const onWebOrders = location.pathname === '/orders' && new URLSearchParams(location.search).get('source') === 'web';
+
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef(null);
+  useEffect(() => { setMoreOpen(false); }, [location.pathname, location.search]);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const close = (e) => { if (!moreRef.current?.contains(e.target)) setMoreOpen(false); };
+    const esc = (e) => { if (e.key === 'Escape') setMoreOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [moreOpen]);
 
   const clientId = superAdmin ? (selectedClientId || null) : user?.clientId;
 
@@ -113,6 +142,18 @@ export default function Layout({ children, hideNavOnMobile = false }) {
     return true;
   });
 
+  const primaryItems = navItems.filter(n => PRIMARY.has(n.to));
+  const moreItems = navItems.filter(n => !PRIMARY.has(n.to));
+  const moreActive = moreItems.find(n => location.pathname === n.to || location.pathname.startsWith(n.to + '/'));
+  const moreBadgeTotal = moreItems.reduce((sum, n) => sum + (navBadges[n.to] || 0), 0);
+  // Only clients that have ever had a website order get the tab.
+  const showWebTab = !!webCount?.any || !!webCount?.total || onWebOrders;
+
+  const linkClass = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0';
+  const linkStyle = (active) => active
+    ? { background: 'rgba(99,102,241,0.12)', color: 'var(--accent)' }
+    : { color: 'var(--text-2)' };
+
   const handleLogout = () => { logout(); navigate('/login', { replace: true }); };
 
   const iconBtn = (onClick, title, icon) => (
@@ -144,45 +185,55 @@ export default function Layout({ children, hideNavOnMobile = false }) {
           >Agent Nova</span>
         </div>
 
-        {/* Nav items */}
-        <nav className="flex items-center gap-0.5 flex-1 overflow-x-auto">
-          {navItems.map(({ to, label, icon }) => (
+        {/* Nav items: the everyday pages, then "More" for the rest. */}
+        <nav className="flex items-center gap-0.5 flex-1 min-w-0">
+          {primaryItems.map(({ to, label, icon }) => (
             <React.Fragment key={to}>
-            <NavLink
-              to={to}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0"
-              style={({ isActive }) => isActive
-                ? { background: 'rgba(99,102,241,0.12)', color: 'var(--accent)' }
-                : { color: 'var(--text-2)' }
-              }
-            >
-              {icon}
-              <span>{label}</span>
-              {navBadges[to] > 0 && (
-                <span
-                  className="flex items-center justify-center text-[10px] font-bold text-white rounded-full"
-                  style={{ background: '#ef4444', minWidth: '16px', height: '16px', padding: '0 4px' }}
-                >
-                  {navBadges[to] > 9 ? '9+' : navBadges[to]}
-                </span>
-              )}
-            </NavLink>
-            {to === '/orders' && webCount?.total > 0 && (
-              <NavLink
-                to="/orders?source=web"
-                title={`Website orders: ${webCount.awaiting_payment} awaiting payment, ${webCount.paid} paid (report to prepare)`}
-                className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0"
-                style={{ background: 'rgba(249,115,22,0.15)', color: '#f97316', border: '1px solid rgba(249,115,22,0.35)' }}
-              >
-                <span>Web</span>
-                <span
-                  className="flex items-center justify-center text-white rounded-full"
-                  style={{ background: '#f97316', minWidth: '18px', height: '18px', padding: '0 4px' }}
-                >{webCount.total > 99 ? '99+' : webCount.total}</span>
+              <NavLink to={to} title={label} className={linkClass}
+                style={({ isActive }) => linkStyle(to === '/orders' ? isActive && !onWebOrders : isActive)}>
+                {icon}
+                <span className="hidden sm:inline">{label}</span>
+                <CountBadge n={navBadges[to]} />
               </NavLink>
-            )}
+              {to === '/orders' && showWebTab && (
+                <Link to="/orders?source=web" className={linkClass} style={linkStyle(onWebOrders)}
+                  title={`Website orders: ${webCount?.awaiting_payment || 0} awaiting payment, ${webCount?.paid || 0} paid (report to prepare)`}>
+                  {icons.web}
+                  <span className="hidden sm:inline">Web Orders</span>
+                  <CountBadge n={webCount?.total} color="#f97316" />
+                </Link>
+              )}
             </React.Fragment>
           ))}
+
+          {moreItems.length > 0 && (
+            <div ref={moreRef} className="relative shrink-0">
+              <button type="button" onClick={() => setMoreOpen(o => !o)}
+                aria-haspopup="menu" aria-expanded={moreOpen}
+                className={`${linkClass} bg-transparent border-0 cursor-pointer`}
+                style={linkStyle(moreActive)}>
+                <span>{moreActive ? moreActive.label : 'More'}</span>
+                {icons.more}
+                {moreBadgeTotal > 0 && <span className="w-2 h-2 rounded-full" style={{ background: '#ef4444' }} />}
+              </button>
+              {moreOpen && (
+                <div role="menu" className="absolute left-0 top-full mt-1 z-50 min-w-[11rem] py-1 rounded-xl shadow-lg"
+                  style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+                  {moreItems.map(({ to, label, icon }) => (
+                    <NavLink key={to} to={to} role="menuitem"
+                      className="flex items-center gap-2 px-3 py-2 text-xs font-medium whitespace-nowrap"
+                      style={({ isActive }) => isActive
+                        ? { background: 'rgba(99,102,241,0.12)', color: 'var(--accent)' }
+                        : { color: 'var(--text-2)' }}>
+                      {icon}
+                      <span className="flex-1">{label}</span>
+                      <CountBadge n={navBadges[to]} />
+                    </NavLink>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </nav>
 
         {/* Right controls */}

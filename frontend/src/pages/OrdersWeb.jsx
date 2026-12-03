@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore, isSuperAdmin } from '../stores/auth';
 import { usePermissions } from '../lib/permissions';
+import { useSearchParams } from 'react-router-dom';
 import IncomeBadges from '../components/orders/IncomeBadges';
+import { formatFieldValue, isStructuredField, cardPaymentLook, TONE_CLASSES } from '../lib/orderFields';
 
 /** Statuses that mean the money arrived. Mirrors the server's list. */
 const PAID_STATUSES = ['payment_received', 'paid', 'delivered', 'done', 'complete'];
@@ -90,6 +92,16 @@ export default function OrdersWeb() {
   const showHoroscope = isOwner || can('ai.generate_report') || can('reports.edit');
 
   const [page, setPage] = useState(1);
+  // ?source=web is the header's "Web Orders" tab; kept in the URL so the tab
+  // and this filter are the same thing.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sourceFilter = searchParams.get('source') || '';
+  const setSourceFilter = (v) => {
+    const next = new URLSearchParams(searchParams);
+    if (v) next.set('source', v); else next.delete('source');
+    setSearchParams(next, { replace: true });
+    setPage(1);
+  };
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [priceFilter, setPriceFilter] = useState(''); // '' any, a rupee amount, or 'none'
@@ -174,6 +186,7 @@ export default function OrdersWeb() {
     ...(dateFrom && { date_from: dateFrom }),
     ...(dateTo && { date_to: dateTo }),
     ...(operator && { operator }),
+    ...(sourceFilter && { source: sourceFilter }),
     ...(clientId && { client_id: clientId }),
   };
 
@@ -259,7 +272,7 @@ export default function OrdersWeb() {
   };
 
   const handleExport = async () => {
-    const exportParams = new URLSearchParams({ ...(clientId && { client_id: clientId }), ...(statusFilter && { status: statusFilter }), ...(priceFilter && { price: priceFilter }), ...(search && { search }), ...(dateFrom && { date_from: dateFrom }), ...(dateTo && { date_to: dateTo }), ...(operator && { operator }) });
+    const exportParams = new URLSearchParams({ ...(clientId && { client_id: clientId }), ...(statusFilter && { status: statusFilter }), ...(priceFilter && { price: priceFilter }), ...(search && { search }), ...(dateFrom && { date_from: dateFrom }), ...(dateTo && { date_to: dateTo }), ...(operator && { operator }), ...(sourceFilter && { source: sourceFilter }) });
     const token = localStorage.getItem('crm_token');
     const res = await fetch(`/api/orders/export?${exportParams}`, { headers: { Authorization: `Bearer ${token}` } });
     const blob = await res.blob();
@@ -306,7 +319,7 @@ export default function OrdersWeb() {
       {lockModal}
       <div className="flex flex-col h-full">
         <div className="px-6 py-4 border-b border-slate-200 bg-white flex items-center gap-3 flex-wrap shrink-0">
-          <h1 className="text-lg font-semibold text-slate-800 mr-2">Orders</h1>
+          <h1 className="text-lg font-semibold text-slate-800 mr-2">{sourceFilter === 'web' ? 'Web Orders' : 'Orders'}</h1>
           {isEnabled('income_summary') ? (
             <IncomeBadges
               income={incomeData}
@@ -328,6 +341,12 @@ export default function OrdersWeb() {
             className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 outline-none focus:border-violet-400">
             <option value="">All statuses</option>
             {STATUS_FILTER_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)}
+            className={`text-sm border rounded-lg px-3 py-1.5 outline-none focus:border-violet-400 bg-white ${sourceFilter ? 'border-orange-400 text-orange-600' : 'border-slate-200'}`}
+            title="Where the order came from">
+            <option value="">All channels</option>
+            <option value="web">🌐 Website only</option>
           </select>
           {(priceOptions.length > 0 || priceFilter) && (
             <select value={priceFilter} onChange={e => { setPriceFilter(e.target.value); setPage(1); }}
@@ -492,6 +511,10 @@ export default function OrdersWeb() {
                             className="font-medium text-left bg-transparent border-0 cursor-pointer p-0 transition-colors"
                             style={{ color: 'var(--accent)' }}
                           >{o.customer_name || o.phone || o.phone_number}</button>
+                          {cf?.source === 'web' && (
+                            <span className="ml-1.5 align-middle px-1.5 py-0.5 rounded text-[10px] font-semibold bg-orange-50 border border-orange-200 text-orange-700"
+                              title="Ordered on the website">🌐 Web</span>
+                          )}
                           <div className="text-xs text-slate-400">{o.phone || o.phone_number}</div>
                         </td>
                         <td className="py-2.5 pr-4">
@@ -520,6 +543,15 @@ export default function OrdersWeb() {
                                 💳 Payment detected
                               </div>
                             )}
+                            {(() => {
+                              const look = cardPaymentLook(cf?.online_payment);
+                              return look && (
+                                <div className={`px-1.5 py-0.5 rounded border text-xs font-medium w-fit ${TONE_CLASSES[look.tone]}`}
+                                  title={formatFieldValue('online_payment', cf.online_payment)}>
+                                  💳 {look.label}
+                                </div>
+                              );
+                            })()}
                           </div>
                         </td>
                         <td className="py-2.5 pr-4 text-slate-500 text-xs">{formatDateTime(o.created_at)}</td>
@@ -757,7 +789,7 @@ export default function OrdersWeb() {
                                 {editingOrder?.id === o.id ? (
                                   <div>
                                     <div className="grid grid-cols-2 gap-x-8 gap-y-2 mb-3">
-                                      {Object.entries(editingOrder.fields).map(([k, v]) => (
+                                      {Object.entries(editingOrder.fields).filter(([, v]) => !isStructuredField(v)).map(([k, v]) => (
                                         <div key={k} className="flex flex-col gap-0.5">
                                           <label className="text-xs capitalize" style={{ color: 'var(--text-3)' }}>{k.replace(/_/g, ' ')}</label>
                                           <input
@@ -792,7 +824,7 @@ export default function OrdersWeb() {
                                             {String(v)}
                                           </button>
                                         ) : (
-                                          <span style={{ color: 'var(--text-1)' }}>{String(v ?? '-')}</span>
+                                          <span style={{ color: 'var(--text-1)' }}>{formatFieldValue(k, v)}</span>
                                         )}
                                       </div>
                                     ))}

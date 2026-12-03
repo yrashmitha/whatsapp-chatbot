@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore, isSuperAdmin } from '../stores/auth';
 import Layout from '../components/Layout';
@@ -32,6 +33,15 @@ export default function Orders() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  // ?source=web (set by the header's Web chip) narrows the list to website orders.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sourceFilter = searchParams.get('source') || '';
+  const setSourceFilter = (v) => {
+    const next = new URLSearchParams(searchParams);
+    if (v) next.set('source', v); else next.delete('source');
+    setSearchParams(next);
+    setPage(1);
+  };
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [expandedOrder, setExpandedOrder] = useState(null);
@@ -74,6 +84,7 @@ export default function Orders() {
     page, limit: 20,
     ...(search && { search }),
     ...(statusFilter && { status: statusFilter }),
+    ...(sourceFilter && { source: sourceFilter }),
     ...(dateFrom && { date_from: dateFrom }),
     ...(dateTo && { date_to: dateTo }),
     ...(clientId && { client_id: clientId }),
@@ -192,6 +203,11 @@ export default function Orders() {
             <option value="">All statuses</option>
             {STATUS_FILTER_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
+          <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)}
+            className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 outline-none focus:border-violet-400">
+            <option value="">All channels</option>
+            <option value="web">Website only</option>
+          </select>
           <input type="date" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPage(1); }}
             className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 outline-none focus:border-violet-400"
             title="From date" />
@@ -274,6 +290,19 @@ export default function Orders() {
                               {!STATUS_OPTIONS.includes(o.status) && <option value={o.status}>{o.status}</option>}
                               {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
                             </select>
+                            {cf?.source === 'web' && (
+                              <div className="flex items-center gap-1 flex-wrap">
+                                <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-orange-50 border border-orange-200 text-orange-700 w-fit">🌐 Web</span>
+                                {cf?.online_payment && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-xs font-medium w-fit border ${cf.online_payment.expected_amount != null ? 'bg-red-50 border-red-300 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}
+                                    title={`Paid ${cf.online_payment.currency} ${cf.online_payment.amount} via ${cf.online_payment.provider} on ${cf.online_payment.paid_at?.slice(0, 10)} · ref ${cf.online_payment.reference}${cf.online_payment.expected_amount != null ? ` · ORDER PRICE WAS ${cf.online_payment.expected_amount}` : ''}`}
+                                  >
+                                    💳 {cf.online_payment.expected_amount != null ? 'Card — amount mismatch' : 'Paid by card'}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             {paymentIdentified && o.status !== 'payment_received' && (
                               <div
                                 className="flex items-center gap-1 px-1.5 py-0.5 bg-amber-50 border border-amber-300 rounded text-amber-700 text-xs font-medium w-fit"

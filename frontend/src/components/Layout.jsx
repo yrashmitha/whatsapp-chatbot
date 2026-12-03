@@ -76,6 +76,15 @@ export default function Layout({ children }) {
     enabled: !!clientId,
   });
 
+  // Website orders needing action (awaiting payment, or paid and waiting
+  // for the report). Polled so a new web order shows up without a reload.
+  const { data: webCount } = useQuery({
+    queryKey: ['orders-web-count', clientId],
+    queryFn: () => api.get('/orders/web-count', { params: clientId ? { client_id: clientId } : {} }).then(r => r.data),
+    refetchInterval: 60000,
+    enabled: !!user,
+  });
+
   const navItems = ALL_NAV.filter(n => {
     if (n.adminOnly && !superAdmin) return false;
     if (n.key && !settings?.[n.key]) return false;
@@ -129,7 +138,22 @@ export default function Layout({ children }) {
               {icon}
               <span>{label}</span>
             </NavLink>
-          ))}
+          )).flatMap(link => link.key !== '/orders' || !webCount?.total ? [link] : [
+            link,
+            <NavLink
+              key="web-orders-chip"
+              to="/orders?source=web"
+              title={`Website orders — ${webCount.awaiting_payment} awaiting payment, ${webCount.paid} paid (report to prepare)`}
+              className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0"
+              style={{ background: 'rgba(249,115,22,0.15)', color: '#f97316', border: '1px solid rgba(249,115,22,0.35)' }}
+            >
+              <span>Web</span>
+              <span
+                className="min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-white"
+                style={{ background: '#f97316' }}
+              >{webCount.total}</span>
+            </NavLink>,
+          ])}
         </nav>
 
         {/* Right controls */}

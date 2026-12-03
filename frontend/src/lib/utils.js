@@ -60,9 +60,12 @@ export const STATUS_COLORS = {
   payment_received: 'bg-blue-100 text-blue-800',
   paid:             'bg-violet-100 text-violet-800',
   complete:         'bg-emerald-100 text-emerald-800',
+  // Website orders
+  'pending-payment': 'bg-orange-100 text-orange-800',
+  chart_generated:   'bg-slate-100 text-slate-600',
 };
 
 export const STATUS_OPTIONS = ['pending', 'started', 'delivered', 'done', 'cancelled', 'payment_received'];
 
 // All statuses including legacy values — used in filter dropdowns so old orders remain filterable
-export const STATUS_FILTER_OPTIONS = ['pending', 'started', 'delivered', 'done', 'cancelled', 'payment_received', 'paid', 'complete'];
+export const STATUS_FILTER_OPTIONS = ['pending', 'started', 'delivered', 'done', 'cancelled', 'payment_received', 'paid', 'complete', 'pending-payment', 'chart_generated'];

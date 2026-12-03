@@ -417,5 +417,107 @@ async function publicDeepMatch(req, res) {
   }
 }
 
+// ── Order tracking (customer self-service) ──────────────────────────────────
+
+/** Failed lookups per phone, so order ids / birth dates can't be guessed. */
+const TRACK_WINDOW_MS = 60 * 60 * 1000;
+const TRACK_MAX_FAILS = 8;
+const trackFails = new Map(); // phone -> { n, until }
+
+function trackBlocked(phone) {
+  const f = trackFails.get(phone);
+  if (!f) return false;
+  if (Date.now() > f.until) { trackFails.delete(phone); return false; }
+  return f.n >= TRACK_MAX_FAILS;
+}
+function trackFailed(phone) {
+  const f = trackFails.get(phone);
+  if (!f || Date.now() > f.until) trackFails.set(phone, { n: 1, until: Date.now() + TRACK_WINDOW_MS });
+  else f.n += 1;
+  if (trackFails.size > 5000) { // keep memory bounded
+    for (const [k, v] of trackFails) if (Date.now() > v.until) trackFails.delete(k);
+  }
+}
+
+const digitsOnly = (v) => String(v ?? '').replace(/\D/g, '');
+const TRACK_DONE = new Set(['delivered', 'done', 'complete']);
+const TRACK_DEAD = new Set(['cancelled', 'refunded']);
+const TRACK_PAID = new Set(['payment_received', 'paid']);
+
+/** Where an order is, in the customer's terms. */
+function trackView(o) {
+  const cf = (typeof o.custom_fields === 'string' ? JSON.parse(o.custom_fields || '{}') : o.custom_fields) || {};
+  const card = cf.online_payment && typeof cf.online_payment === 'object' ? cf.online_payment : null;
+  const slip = cf.payment_identified && typeof cf.payment_identified === 'object' ? cf.payment_identified : null;
+  const cardPaid = card && card.status === 'captured';
+  const released = !!o.delivery_released_at || TRACK_DONE.has(o.status);
+  const paid = cardPaid || TRACK_PAID.has(o.status) || released;
+
+  let stage = 'awaiting_payment';
+  if (TRACK_DEAD.has(o.status)) stage = 'cancelled';
+  else if (released) stage = 'ready';
+  else if (paid) stage = 'preparing';
+  else if (o.status === 'payment_identified') stage = 'payment_checking';
+
+  const first = String(cf.customer_name || '').trim().split(/\s+/)[0] || null;
+  return {
+    order_id: o.order_id,
+    created_at: o.created_at,
+    name: first,
+    service: cf.service_name || cf.selected_service || cf.product || null,
+    amount: Number(cf.price || cf.service_price) || null,
+    stage,
+    paid_via: !paid ? null : cardPaid ? 'card' : 'bank',
+    paid_at: !paid ? null : (card?.captured_at || o.credited_at || slip?.date || null),
+    ready_at: released ? (o.delivery_released_at || null) : null,
+    // The report page has its own phone check; safe to hand out once the
+    // caller has proved the phone number.
+    report_path: o.delivery_token ? `/r/${o.delivery_token}` : null,
+  };
+}
+
+/**
+ * POST /public/orders/track — a customer finds their own orders.
+ * Body: { phone, order_id? , birth_date? } — phone plus ONE of the other two.
+ * Order ids are sequential, so the phone is always required; wrong guesses
+ * are counted per phone and refused after TRACK_MAX_FAILS an hour.
+ * Any mismatch answers the same 404, so it never says which part was wrong.
+ */
+async function publicTrack(req, res) {
+  const phone = toWhatsAppPhone(req.body?.phone);
+  const orderId = String(req.body?.order_id || '').trim().toUpperCase();
+  const birth = digitsOnly(req.body?.birth_date);
+  if (!phone) return res.status(400).json({ error: 'Invalid phone number' });
+  if (!orderId && birth.length !== 8) return res.status(400).json({ error: 'Order id or birth date required' });
+  if (trackBlocked(phone)) return res.status(429).json({ error: 'Too many attempts. Try again in an hour.' });
+
+  // Older web orders were stored as typed (07...), WhatsApp ones as 94...
+  const variants = [phone];
+  if (phone.startsWith('94') && phone.length === 11) variants.push('0' + phone.slice(2));
+
+  try {
+    const params = [variants, WEB_CLIENT_ID];
+    let match;
+    if (orderId) { params.push(orderId); match = `UPPER(order_id) = $3`; }
+    else { params.push(birth); match = `regexp_replace(COALESCE(custom_fields->>'birth_date',''), '\\D', '', 'g') = $3`; }
+    const { rows } = await db.pgQuery(
+      `SELECT order_id, status, custom_fields, created_at, credited_at, delivery_token, delivery_released_at
+         FROM orders
+        WHERE phone_number = ANY($1) AND client_id = $2 AND ${match}
+        ORDER BY created_at DESC LIMIT 10`,
+      params
+    );
+    if (!rows.length) {
+      trackFailed(phone);
+      return res.status(404).json({ error: 'No matching order' });
+    }
+    trackFails.delete(phone);
+    res.json({ orders: rows.map(trackView) });
+  } catch (e) {
+    console.error('[PUBLIC-TRACK]', e.message);
+    res.status(500).json({ error: 'Lookup failed' });
+  }
+}
+
 module.exports = {
-  toWhatsAppPhone, publicChart, publicCreateOrder, publicPayable, publicConfirmPayment, publicMatch, publicDeepMatch };
+  toWhatsAppPhone, publicTrack, publicChart, publicCreateOrder, publicPayable, publicConfirmPayment, publicMatch, publicDeepMatch };

@@ -116,6 +116,20 @@ function toWhatsAppPhone(raw) {
   return d.length >= 9 && d.length <= 15 ? d : '';
 }
 
+/**
+ * POST /public/wa-ref — the website saves a WhatsApp tap's ad source under a
+ * short code (see services/webReferrals.js). Body: { code, fields }.
+ */
+async function publicWaRef(req, res) {
+  try {
+    const ok = await require('../services/webReferrals').saveCode(WEB_CLIENT_ID, req.body?.code, req.body?.fields);
+    res.status(ok ? 200 : 400).json({ ok });
+  } catch (e) {
+    console.error('[PUBLIC-WA-REF]', e.message);
+    res.status(500).json({ ok: false });
+  }
+}
+
 async function publicCreateOrder(req, res) {
   const { custom_fields, notes, existing_order_id } = req.body || {};
   if (!req.body?.phone_number) return res.status(400).json({ error: 'phone_number required' });
@@ -488,4 +502,5 @@ async function publicTrack(req, res) {
 }
 
 module.exports = {
+  publicWaRef,
   toWhatsAppPhone, publicTrack, publicChart, publicCreateOrder, publicPayable, publicConfirmPayment, publicMatch, publicDeepMatch };

@@ -408,6 +408,13 @@ function receiveWebhook(req, res) {
         adWelcome = (await applyAdRule(client, from, msg.referral.source_id, log))?.welcomeSent || null;
       }
 
+      // A chat opened from the website's WhatsApp button carries "(ref XXXXX)":
+      // tie this phone to the website visit's ad source. Never blocks a reply.
+      if (msg.text?.body) {
+        await require('../services/webReferrals').claimFromText(client.id, from, msg.text.body)
+          .catch((e) => log.warn?.(`[WEB-REF] claim failed: ${e.message}`));
+      }
+
       // Deliberately not marking it read yet. A blue tick says somebody read
       // this, and nobody has: the bot might be switched off, in which case the
       // customer would see their message go blue and then get nothing, which

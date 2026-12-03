@@ -520,6 +520,20 @@ async function init() {
       );
       CREATE INDEX IF NOT EXISTS idx_ad_referrals_ad
         ON ad_referrals (client_id, source_id, created_at DESC);
+      -- Website ad visits handed over to WhatsApp (services/webReferrals.js):
+      -- a code in the pre-filled message, claimed by the phone that sends it.
+      CREATE TABLE IF NOT EXISTS web_referrals (
+        id           SERIAL PRIMARY KEY,
+        client_id    TEXT NOT NULL,
+        code         TEXT NOT NULL,
+        fields       JSONB NOT NULL DEFAULT '{}'::jsonb,
+        phone_number TEXT,
+        claimed_at   TIMESTAMPTZ,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (client_id, code)
+      );
+      CREATE INDEX IF NOT EXISTS idx_web_referrals_phone
+        ON web_referrals (client_id, phone_number, claimed_at DESC);
       CREATE INDEX IF NOT EXISTS idx_ad_referrals_phone
         ON ad_referrals (client_id, phone_number, created_at);
       -- What brought this person in the first time. A sale is credited to the

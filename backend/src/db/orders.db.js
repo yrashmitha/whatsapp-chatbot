@@ -23,6 +23,18 @@ async function insertOrder(orderId, phoneNumber, clientId, customFields) {
   // can hand the customer their www.puranajothirwedaya.com/r/<token> link immediately.
   const deliveryToken = newToken();
   if (IS_PG) {
+    // A chat that started from a website ad (services/webReferrals.js): the
+    // order records which ad it came from, unless it already says.
+    if (clientId && customFields && typeof customFields === 'object'
+        && !Object.keys(customFields).some((k) => k.startsWith('ad_') || k.startsWith('meta_'))) {
+      const r = await pool.query(
+        `SELECT fields FROM web_referrals
+          WHERE client_id=$1 AND phone_number=$2 AND claimed_at > NOW() - INTERVAL '28 days'
+          ORDER BY claimed_at DESC LIMIT 1`,
+        [clientId, phoneNumber]).catch(() => ({ rows: [] }));
+      const ref = r.rows[0]?.fields;
+      if (ref && Object.keys(ref).length) customFields = { ...ref, ad_via: 'website_whatsapp', ...customFields };
+    }
     await pool.query(
       'INSERT INTO orders (order_id, phone_number, client_id, custom_fields, delivery_token) VALUES ($1,$2,$3,$4,$5)',
       [orderId, phoneNumber, clientId || null, customFields || null, deliveryToken]

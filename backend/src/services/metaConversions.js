@@ -276,16 +276,20 @@ async function fireCAPIEvent(clientId, eventName, phone, customData = {}, opts =
       wabaId = w.rows[0]?.waba_id || null;
     }
 
-    // The order's stored fields: the sale's value, and the customer's birth date.
+    // The order's stored fields: the sale's value, the customer's birth date,
+    // and - for a website visitor - the browser's ad ids (meta_* fields).
     const data = { ...customData };
     let birthDate = null;
+    let web = null;
     if (data.order_id && db.IS_PG) {
       const r = await db.pgQuery(
         `SELECT custom_fields FROM orders WHERE order_id=$1 AND client_id=$2 LIMIT 1`,
         [data.order_id, clientId]
       ).catch(() => ({ rows: [] }));
-      const cf = r.rows[0]?.custom_fields;
-      birthDate = (typeof cf === 'string' ? (() => { try { return JSON.parse(cf); } catch (_) { return {}; } })() : cf)?.birth_date || null;
+      const cfRaw = r.rows[0]?.custom_fields;
+      const cf = typeof cfRaw === 'string' ? (() => { try { return JSON.parse(cfRaw); } catch (_) { return {}; } })() : (cfRaw || {});
+      birthDate = cf.birth_date || null;
+      if (cf.meta_fbp || cf.meta_fbc || cf.meta_ua) web = cf;
       // What the sale was worth. Without it Meta is told a purchase happened and
       // nothing about its size. A caller that already holds the figure - the slip
       // it just read - keeps it; otherwise the order is priced by the same rule
@@ -298,6 +302,22 @@ async function fireCAPIEvent(clientId, eventName, phone, customData = {}, opts =
 
     const userData = buildUserData(phone, birthDate);
     if (ctwaClid) userData.ctwa_clid = ctwaClid;
+
+    // No ad click inside WhatsApp, but the customer came through the website:
+    // from the order itself, or from a WhatsApp chat opened on the website
+    // (services/webReferrals.js). Then this is a website conversion, and the
+    // browser's ids are what let Meta tie it to the ad that was clicked.
+    if (!ctwaClid && !web) {
+      web = await require('./webReferrals').latestFor(clientId, phone).catch(() => null);
+      if (web && !(web.meta_fbp || web.meta_fbc || web.meta_ua)) web = null;
+    }
+    const website = Boolean(!ctwaClid && web);
+    if (website) {
+      if (web.meta_fbc) userData.fbc = web.meta_fbc;
+      if (web.meta_fbp) userData.fbp = web.meta_fbp;
+      if (web.meta_ip) userData.client_ip_address = web.meta_ip;
+      if (web.meta_ua) userData.client_user_agent = web.meta_ua;
+    }
     if (wabaId) userData.whatsapp_business_account_id = wabaId;
 
     // Meta requires a currency on every Purchase, including one worth nothing:
@@ -343,7 +363,8 @@ async function fireCAPIEvent(clientId, eventName, phone, customData = {}, opts =
         // lowercase 'whatsapp', and 'WhatsApp' is refused. Without the WABA
         // id the whole event is rejected, so we fall back to 'other' instead:
         // a sale Meta counts imprecisely beats a sale it never hears about.
-        action_source: messaging ? 'business_messaging' : 'other',
+        action_source: messaging ? 'business_messaging' : website ? 'website' : 'other',
+        ...(website && /^https:\/\//.test(web.ad_landing || '') && { event_source_url: web.ad_landing }),
         ...(messaging && { messaging_channel: 'whatsapp' }),
         user_data:     userData,
         custom_data:   data,
@@ -373,7 +394,8 @@ async function fireCAPIEvent(clientId, eventName, phone, customData = {}, opts =
     if (cfg.mirror) {
       const copy = JSON.parse(JSON.stringify(payload.data[0]));
       copy.event_name = eventName;
-      copy.action_source = 'other';
+      // A website conversion stays one: the pixel dataset is the website's own.
+      copy.action_source = copy.action_source === 'website' ? 'website' : 'other';
       delete copy.messaging_channel;
       delete copy.user_data.whatsapp_business_account_id;
       await axios.post(
@@ -400,7 +422,7 @@ async function fireCAPIEvent(clientId, eventName, phone, customData = {}, opts =
           err?.error_user_msg || err?.message || e.message);
       });
     }
-    console.log(`[META-CAPI] ${eventName} sent for ...${phone.slice(-4)}: events_received=${received} value=${data.value || 0} click=${!!ctwaClid} waba=${!!wabaId}`);
+    console.log(`[META-CAPI] ${eventName} sent for ...${phone.slice(-4)}: events_received=${received} value=${data.value || 0} click=${!!ctwaClid} web=${website} waba=${!!wabaId}`);
     result = { ok: true, received, value: data.value || 0, messaging, test: !!cfg.testEventCode };
     const _event = payload.data[0];
     await _logEvent(clientId, eventName, phone, cfg.testEventCode ? 'test' : 'ok',

@@ -90,7 +90,7 @@ async function listOrders(req, res) {
     if (countPrice) countConditions.push(countPrice);
     const countWhere = countConditions.length ? `WHERE ${countConditions.join(' AND ')}` : '';
     const [rows, countRes] = await Promise.all([
-      db.pgQuery(`SELECT o.*, o.phone_number AS phone, cu.name AS customer_name FROM orders o LEFT JOIN customers cu ON cu.phone_number=o.phone_number ${where} ORDER BY o.created_at ${dir}, o.order_id ${dir} LIMIT $${limitIdx} OFFSET $${offsetIdx}`, params),
+      db.pgQuery(`SELECT o.*, o.phone_number AS phone, COALESCE(NULLIF(NULLIF(TRIM(o.custom_fields->>'customer_name'), ''), 'N/A'), NULLIF(cu.name, 'N/A')) AS customer_name FROM orders o LEFT JOIN customers cu ON cu.phone_number=o.phone_number ${where} ORDER BY o.created_at ${dir}, o.order_id ${dir} LIMIT $${limitIdx} OFFSET $${offsetIdx}`, params),
       db.pgQuery(`SELECT COUNT(*) FROM orders o ${countWhere}`, countParams),
     ]);
     const orders = rows.rows.map(o => ({
@@ -128,7 +128,7 @@ async function exportOrders(req, res) {
     if (priceCond) conditions.push(priceCond);
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const r = await db.pgQuery(
-      `SELECT o.order_id, o.phone_number, cu.name AS customer_name, o.status,
+      `SELECT o.order_id, o.phone_number, COALESCE(NULLIF(NULLIF(TRIM(o.custom_fields->>'customer_name'), ''), 'N/A'), NULLIF(cu.name, 'N/A')) AS customer_name, o.status,
               o.custom_fields, o.notes, o.created_at, o.client_id
        FROM orders o LEFT JOIN customers cu ON cu.phone_number=o.phone_number
        ${where} ORDER BY o.created_at DESC`, params
@@ -709,7 +709,9 @@ async function createOrder(req, res) {
       [phone_number, clientId || null]
     );
     // Update customer name if provided
-    if (custom_fields.customer_name) {
+    // "N/A" is the AI order-fill's placeholder for "no name found": never let it
+    // overwrite a real contact name.
+    if (custom_fields.customer_name && String(custom_fields.customer_name).trim() !== 'N/A') {
       await db.pgQuery(
         `UPDATE customers SET name=$1 WHERE phone_number=$2`,
         [custom_fields.customer_name, phone_number]

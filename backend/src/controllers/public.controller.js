@@ -149,7 +149,7 @@ async function publicCreateOrder(req, res) {
     if (fields.customer_name) {
       // Only fill a blank name: this number may already be a WhatsApp contact,
       // and a web order is often for someone else (a child, a partner).
-      await db.pgQuery(`UPDATE customers SET name=$1 WHERE phone_number=$2 AND (name IS NULL OR name='')`, [fields.customer_name, phone_number]);
+      await db.pgQuery(`UPDATE customers SET name=$1 WHERE phone_number=$2 AND (name IS NULL OR name='' OR name='N/A')`, [fields.customer_name, phone_number]);
     }
 
     let orderId = null;

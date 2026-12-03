@@ -367,7 +367,7 @@ async function buildOrderStatusNote(phoneNumber, clientId) {
     }
 
     // Live progress verdict so the assistant answers "where is my report?" with
-    // the real state, not a canned "2-3 days" every time.
+    // the real state, not a canned "1 day" every time.
     let progress = '';
     const isTarot = o.tarot_data != null || String(cf.price) === '500';
     const ageH = (Date.now() - new Date(o.created_at).getTime()) / 3.6e6;
@@ -377,14 +377,14 @@ async function buildOrderStatusNote(phoneNumber, clientId) {
     } else if (DONE.has(o.status) || o.delivery_released_at) {
       progress = `, PROGRESS: report is DONE and the download link is live, give them the link`;
     } else if (PAID.has(o.status)) {
-      const sla = isTarot ? 3 : 72;        // tarot 3h, chart reports "2-3 days"
-      const late = isTarot ? 5 : 84;       // past this counts as overdue
+      const sla = isTarot ? 3 : 24;        // tarot 3h, chart reports within 1 day
+      const late = isTarot ? 5 : 30;       // past this counts as overdue
       if (ageH < sla * 0.75) {
-        progress = `, PROGRESS: paid ${fmtAge}, in progress and ON TRACK (${isTarot ? 'due within 3 hours' : 'due within 2-3 days'})`;
+        progress = `, PROGRESS: paid ${fmtAge}, in progress and ON TRACK (${isTarot ? 'due within 3 hours' : 'due within 1 day'})`;
       } else if (ageH < late) {
         progress = `, PROGRESS: paid ${fmtAge}, DUE VERY SOON. Reassure them it is nearly ready, do not quote a fresh full timeframe`;
       } else {
-        progress = `, PROGRESS: paid ${fmtAge} and this is OVERDUE. Apologise sincerely, tell them you are checking with the team RIGHT NOW, do NOT just repeat "2-3 days" / "3 hours"`;
+        progress = `, PROGRESS: paid ${fmtAge} and this is OVERDUE. Apologise sincerely, tell them you are checking with the team RIGHT NOW, do NOT just repeat "1 day" / "3 hours"`;
       }
     }
 
@@ -1069,7 +1069,7 @@ async function handleMessage(phoneNumber, userMessage, chatSession, { skipUserIn
               ok: true,
               order_id: toolOrderId,
               ...(reused && { note: 'This customer already had an open order in this conversation, so it was updated, not duplicated.' }),
-              ...(reportLink && { report_link: reportLink, report_link_note: 'Give this link to the customer. Their report will be ready there in 2-3 days, it is not sent on WhatsApp.' }),
+              ...(reportLink && { report_link: reportLink, report_link_note: 'Give this link to the customer. Their report will be ready there within 1 day, it is not sent on WhatsApp.' }),
             } } });
           } catch (e) {
             log.error('[ORDER] place_order failed:', e.message);
@@ -1313,7 +1313,7 @@ async function handleMessage(phoneNumber, userMessage, chatSession, { skipUserIn
       botReply += `\n\n✅ *ඔබේ Order ID: ${orderId}*`;
       try {
         const link = deliveryUrl(await ensureDeliveryToken(orderId, client?.id));
-        if (link) botReply += `\n\n📄 ඔබේ වාර්තාව දින 2-3කින් මෙම link එකෙන් ලබාගත හැක:\n${link}`;
+        if (link) botReply += `\n\n📄 ඔබේ වාර්තාව එක් දිනක් ඇතුළත මෙම link එකෙන් ලබාගත හැක:\n${link}`;
       } catch (_) {}
     } else {
       log.warn(`[ORDER] ORDER_COMPLETE marker found but JSON parse failed`);

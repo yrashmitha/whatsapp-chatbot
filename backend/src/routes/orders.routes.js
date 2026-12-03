@@ -13,6 +13,7 @@ const {
   listOrders,
   exportOrders,
   incomeSummary,
+  webOrdersCount,
   ordersByAd,
   updateStatus,
   updateFields,
@@ -31,6 +32,8 @@ router.get('/price-options',  jwtAuth, requirePermission('orders.view'), priceOp
 router.post('/',              jwtAuth, requirePermission('orders.create'), createOrder);
 router.get('/export',         jwtAuth, requirePermission('orders.export'), exportOrders);
 router.get('/income-summary', jwtAuth, incomeSummary);
+// Website orders needing action, for the header's Web chip
+router.get('/web-count',      jwtAuth, requirePermission('orders.view'), webOrdersCount);
 router.get('/by-ad',          jwtAuth, requirePermission('finance.income'), ordersByAd);
 // Per ad: Meta spend for the period, sales at each price, revenue per unit spent
 router.get('/ad-scorecard',   jwtAuth, requirePermission('finance.income'), adScorecard);

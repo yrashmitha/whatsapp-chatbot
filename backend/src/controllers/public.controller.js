@@ -11,6 +11,7 @@
 const db = require('../db');
 const clientRouter = require('../services/clientRouter');
 const { generateOrderId } = require('../services/gemini');
+const { creditIfPaid } = require('../services/salesCredit');
 const { calculateVedicChart } = require('../services/vedicChart');
 const { generateTeaserReading } = require('../services/teaserReading');
 const { calculateMatch, matchHash, normalizePerson } = require('../services/matchmaking');
@@ -81,15 +82,26 @@ async function publicChart(req, res) {
   }
 }
 
+// Statuses that mean money has already been received for an order. Kept in
+// sync with PAID_STATUSES in orders.controller.js / metaConversions.js.
+const PAID_STATUSES = ['payment_received', 'paid', 'delivered', 'done', 'complete'];
+
 /**
- * POST /public/orders — create a pending-payment order from the web FE.
+ * POST /public/orders — create (or upgrade) a web order from the web FE.
  * Body: { phone_number, custom_fields: { customer_name, birth_date, birth_time,
- *         birth_place, lat, lng, ... }, notes? }
- * The order lands in the CRM under the web client, awaiting payment (the user
- * then sends their bank receipt via WhatsApp, exactly like the funnel says).
+ *         birth_place, lat, lng, selected_service, service_price, ... },
+ *         notes?, existing_order_id? }
+ *
+ * - With a selected service the order lands in the CRM as `pending-payment`
+ *   (customer pays by bank transfer + WhatsApp receipt, or by card via Stripe).
+ * - Without one, the visitor only generated their free chart: it is stored as a
+ *   `chart_generated` lead so it never counts as an order awaiting action.
+ * - `existing_order_id` upgrades that earlier lead in place instead of creating
+ *   a second row for the same person. Guarded on phone AND birth date so one
+ *   person's order is never merged into another person's lead.
  */
 async function publicCreateOrder(req, res) {
-  const { phone_number, custom_fields, notes } = req.body;
+  const { phone_number, custom_fields, notes, existing_order_id } = req.body || {};
   if (!phone_number) return res.status(400).json({ error: 'phone_number required' });
   if (!custom_fields || typeof custom_fields !== 'object') {
     return res.status(400).json({ error: 'custom_fields object required' });
@@ -97,10 +109,19 @@ async function publicCreateOrder(req, res) {
 
   try {
     const client = await clientRouter.getClientById(WEB_CLIENT_ID);
-    if (!client) return res.status(500).json({ error: 'Web client not configured' });
+    if (!client) {
+      // Name the id we looked up (not secret) so a wrong/missing WEB_CLIENT_ID
+      // is obvious from the website's error message and the server log.
+      console.error(`[PUBLIC-ORDER] client '${WEB_CLIENT_ID}' not found (WEB_CLIENT_ID ${process.env.WEB_CLIENT_ID ? 'set' : 'unset, using default'})`);
+      return res.status(500).json({ error: `Web client not configured (looked up '${WEB_CLIENT_ID}')` });
+    }
 
-    const orderId = await generateOrderId(client);
-    const fields = { ...custom_fields, source: custom_fields.source || 'web' };
+    const fields = { ...custom_fields, source: 'web' };
+    // salesCredit values a sale from custom_fields.price; the site sends the
+    // catalog price as service_price, so record it where income reads it.
+    if (fields.service_price != null && fields.price == null) fields.price = String(fields.service_price);
+    const hasService = !!(fields.selected_service || fields.service_price);
+    const status = hasService ? 'pending-payment' : 'chart_generated';
 
     // Ensure customer row exists (FK constraint on orders.phone_number)
     await db.pgQuery(
@@ -111,8 +132,27 @@ async function publicCreateOrder(req, res) {
       await db.pgQuery(`UPDATE customers SET name=$1 WHERE phone_number=$2`, [fields.customer_name, phone_number]);
     }
 
-    await db.insertOrder(orderId, phone_number, WEB_CLIENT_ID, fields);
-    await db.pgQuery(`UPDATE orders SET status=$1 WHERE order_id=$2`, ['pending-payment', orderId]);
+    let orderId = null;
+    if (existing_order_id) {
+      const { rows } = await db.pgQuery(
+        `SELECT order_id, phone_number, status, custom_fields FROM orders WHERE order_id=$1 AND client_id=$2`,
+        [String(existing_order_id), WEB_CLIENT_ID]
+      );
+      const existing = rows[0];
+      if (existing
+          && existing.phone_number === phone_number
+          && existing.status === 'chart_generated'
+          && (existing.custom_fields?.birth_date || null) === (fields.birth_date || null)) {
+        orderId = existing.order_id;
+        await db.updateOrderCustomFields(orderId, { ...(existing.custom_fields || {}), ...fields });
+      }
+    }
+
+    if (!orderId) {
+      orderId = await generateOrderId(client);
+      await db.insertOrder(orderId, phone_number, WEB_CLIENT_ID, fields);
+    }
+    await db.pgQuery(`UPDATE orders SET status=$1 WHERE order_id=$2`, [status, orderId]);
     if (notes) {
       await db.pgQuery(`UPDATE orders SET notes=$1 WHERE order_id=$2`, [notes, orderId]);
     }
@@ -120,7 +160,95 @@ async function publicCreateOrder(req, res) {
     res.json({ ok: true, order_id: orderId });
   } catch (e) {
     console.error('[PUBLIC-ORDER]', e.message);
-    res.status(e.statusCode || 500).json({ error: e.message });
+    res.status(500).json({ error: 'Could not create order' });
+  }
+}
+
+/**
+ * POST /public/orders/:id/payment — record a confirmed online (card) payment.
+ * Called only by the web FE's server after it has verified a Stripe webhook
+ * signature; guarded by the same x-api-key as every /public route.
+ * Body: { amount, currency, provider, reference }
+ *   amount    — in major units (e.g. 2990 for LKR 2,990)
+ *   reference — provider payment id (Stripe PaymentIntent / Checkout Session)
+ *
+ * Idempotent: Stripe retries webhooks, so a second call for an already-paid
+ * order (same reference) is a no-op success.
+ */
+async function publicConfirmPayment(req, res) {
+  const orderId = String(req.params.id || '');
+  const { amount, currency, provider, reference } = req.body || {};
+  const paidAmount = Number(amount);
+  if (!orderId || !reference || !Number.isFinite(paidAmount) || paidAmount <= 0) {
+    return res.status(400).json({ error: 'order id, amount and reference required' });
+  }
+
+  try {
+    const { rows } = await db.pgQuery(
+      `SELECT order_id, phone_number, client_id, status, custom_fields FROM orders WHERE order_id=$1 AND client_id=$2`,
+      [orderId, WEB_CLIENT_ID]
+    );
+    const order = rows[0];
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+
+    const cf = order.custom_fields || {};
+    if (cf.online_payment?.reference === reference) {
+      return res.json({ ok: true, order_id: orderId, already_recorded: true });
+    }
+
+    const expected = cf.service_price != null ? Number(cf.service_price) : null;
+    const mismatch = expected != null && expected !== paidAmount;
+    const now = new Date().toISOString();
+
+    const updated = {
+      ...cf,
+      online_payment: {
+        provider: provider || 'stripe',
+        reference,
+        amount: paidAmount,
+        currency: (currency || 'lkr').toUpperCase(),
+        paid_at: now,
+        ...(mismatch && { expected_amount: expected }),
+      },
+      // Same shape the AI receipt reader writes, so income-summary counts it.
+      payment_identified: {
+        amount: String(paidAmount),
+        date: now.slice(0, 10),
+        bank: provider === 'stripe' || !provider ? 'Stripe (card)' : provider,
+        ref: reference,
+      },
+    };
+    await db.updateOrderCustomFields(orderId, updated);
+
+    // Never downgrade an order that has already moved past payment.
+    const alreadyPaid = PAID_STATUSES.includes(order.status);
+    if (!alreadyPaid) {
+      await db.pgQuery(`UPDATE orders SET status='payment_received' WHERE order_id=$1`, [orderId]);
+    }
+
+    res.json({ ok: true, order_id: orderId, amount_mismatch: mismatch });
+
+    if (mismatch) {
+      console.warn(`[PUBLIC-PAYMENT] ${orderId}: paid ${paidAmount} but order price is ${expected}`);
+    }
+    if (!alreadyPaid) {
+      // Same side effects as an owner marking the order paid in the CRM
+      // (orders.controller updateStatus): freeze the sale credit (income reads
+      // credited_at), settle the lead as bought, stop follow-up nags.
+      await creditIfPaid(order.client_id, orderId, 'payment_received');
+      db.pgQuery(
+        `INSERT INTO customer_settings (phone_number, client_id, lead_status, lead_status_at)
+         VALUES ($1,$2,'bought',NOW())
+         ON CONFLICT (phone_number, client_id)
+         DO UPDATE SET lead_status='bought', lead_status_at=NOW(), next_call_at=NULL`,
+        [order.phone_number, order.client_id]).catch(() => {});
+      require('../services/followUpReminders').autoResolveForOrder(order.client_id, orderId).catch(() => {});
+      const { fireCAPIEvent } = require('../services/metaConversions');
+      fireCAPIEvent(order.client_id, 'Purchase', order.phone_number, { order_id: orderId }).catch(() => {});
+    }
+  } catch (e) {
+    console.error('[PUBLIC-PAYMENT]', e.message);
+    res.status(500).json({ error: 'Could not record payment' });
   }
 }
 
@@ -181,4 +309,4 @@ async function publicDeepMatch(req, res) {
   }
 }
 
-module.exports = { publicChart, publicCreateOrder, publicMatch, publicDeepMatch };
+module.exports = { publicChart, publicCreateOrder, publicConfirmPayment, publicMatch, publicDeepMatch };

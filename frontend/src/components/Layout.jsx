@@ -1,3 +1,4 @@
+import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore, isSuperAdmin } from '../stores/auth';
@@ -94,6 +95,15 @@ export default function Layout({ children, hideNavOnMobile = false }) {
   });
   const navBadges = { '/web-inquiries': inquiriesUnread?.count || 0 };
 
+  // Website orders needing action (awaiting payment, or paid and waiting for
+  // the report). Polled so a new web order shows up without a reload.
+  const { data: webCount } = useQuery({
+    queryKey: ['orders-web-count', clientId],
+    queryFn: () => api.get('/orders/web-count', { params: clientId ? { client_id: clientId } : {} }).then(r => r.data),
+    enabled: !!user && can(user, 'orders.view'),
+    refetchInterval: 60_000,
+  });
+
   const navItems = ALL_NAV.filter(n => {
     if (n.adminOnly && !superAdmin) return false;
     // Hiding is a courtesy; the routes behind each page refuse independently.
@@ -137,8 +147,8 @@ export default function Layout({ children, hideNavOnMobile = false }) {
         {/* Nav items */}
         <nav className="flex items-center gap-0.5 flex-1 overflow-x-auto">
           {navItems.map(({ to, label, icon }) => (
+            <React.Fragment key={to}>
             <NavLink
-              key={to}
               to={to}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0"
               style={({ isActive }) => isActive
@@ -157,6 +167,21 @@ export default function Layout({ children, hideNavOnMobile = false }) {
                 </span>
               )}
             </NavLink>
+            {to === '/orders' && webCount?.total > 0 && (
+              <NavLink
+                to="/orders?source=web"
+                title={`Website orders: ${webCount.awaiting_payment} awaiting payment, ${webCount.paid} paid (report to prepare)`}
+                className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0"
+                style={{ background: 'rgba(249,115,22,0.15)', color: '#f97316', border: '1px solid rgba(249,115,22,0.35)' }}
+              >
+                <span>Web</span>
+                <span
+                  className="flex items-center justify-center text-white rounded-full"
+                  style={{ background: '#f97316', minWidth: '18px', height: '18px', padding: '0 4px' }}
+                >{webCount.total > 99 ? '99+' : webCount.total}</span>
+              </NavLink>
+            )}
+            </React.Fragment>
           ))}
         </nav>
 

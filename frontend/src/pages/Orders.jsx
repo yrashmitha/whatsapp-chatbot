@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore, isSuperAdmin } from '../stores/auth';
 import { usePermissions } from '../lib/permissions';
@@ -20,7 +21,7 @@ import HoroscopeModal from '../components/orders/HoroscopeModal';
 import HoroscopeEditorDrawer from '../components/orders/HoroscopeEditorDrawer';
 import OrderRemarks from '../components/orders/OrderRemarks';
 import OrderDetailDrawer from '../components/orders/OrderDetailDrawer';
-import { orderFacts, statusLabel } from '../components/orders/orderView';
+import { orderFacts, statusLabel, parseJson } from '../components/orders/orderView';
 import MetaRowMarker from '../components/orders/MetaRowMarker';
 import OrderCardMobile from '../components/orders/OrderCardMobile';
 import OrdersWeb from './OrdersWeb';
@@ -37,7 +38,7 @@ import MatchEditorDrawer from '../components/orders/MatchEditorDrawer';
 const QUICK_STATUSES = ['payment_received', 'delivered'];
 /** The rest are rarely wanted, so they sit one tap further in, under More. Legacy
  *  statuses stay reachable through the chip the filter adds. */
-const MORE_STATUSES = ['pending', 'started', 'payment_identified', 'done', 'cancelled'];
+const MORE_STATUSES = ['pending', 'started', 'payment_identified', 'done', 'cancelled', 'pending-payment', 'chart_generated'];
 
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
@@ -82,6 +83,15 @@ function OrdersPhone() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  // ?source=web (set by the header's Web chip) narrows the list to website orders.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sourceFilter = searchParams.get('source') || '';
+  const setSourceFilter = (v) => {
+    const next = new URLSearchParams(searchParams);
+    if (v) next.set('source', v); else next.delete('source');
+    setSearchParams(next);
+    setPage(1);
+  };
   const [priceFilter, setPriceFilter] = useState(''); // '' any, a rupee amount, or 'none'
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -160,6 +170,7 @@ function OrdersPhone() {
     page, limit: 20, dir,
     ...(search && { search }),
     ...(statusFilter && { status: statusFilter }),
+    ...(sourceFilter && { source: sourceFilter }),
     ...(priceFilter && { price: priceFilter }),
     ...(dateFrom && { date_from: dateFrom }),
     ...(dateTo && { date_to: dateTo }),
@@ -354,7 +365,7 @@ function OrdersPhone() {
 
 
   const openOrder = orders.find(x => x.id === openOrderId) || null;
-  const filtersActive = !!(operator || dateFrom || dateTo || priceFilter);
+  const filtersActive = !!(operator || dateFrom || dateTo || priceFilter || sourceFilter);
   // Which preset the current dates are, if any; dates that match none are a custom range.
   const activePreset = (dateFrom && dateTo)
     ? (DATE_PRESETS.find(p => { const [a, b] = p.range(); return a === dateFrom && b === dateTo; })?.key || null)
@@ -482,6 +493,15 @@ function OrdersPhone() {
                     </select>
                   </label>
                 )}
+                <label className="flex flex-col gap-1 text-xs" style={{ color: 'var(--text-3)' }}>
+                  Channel
+                  <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)}
+                    className={`${fieldCls} text-base`}
+                    style={sourceFilter ? { ...fieldStyle, borderColor: 'var(--accent)', color: 'var(--accent)' } : fieldStyle}>
+                    <option value="">All channels</option>
+                    <option value="web">Website only</option>
+                  </select>
+                </label>
                 {canPickOperator && (
                   <label className="flex flex-col gap-1 text-xs" style={{ color: 'var(--text-3)' }}>
                     Whose sales
@@ -507,7 +527,7 @@ function OrdersPhone() {
                   {(moreCount > 0 || filtersActive || statusFilter) && (
                     <button type="button" className="text-sm cursor-pointer bg-transparent border-0 ml-auto"
                       style={{ color: 'var(--accent)' }}
-                      onClick={() => { setOperator(''); setDateFrom(''); setDateTo(''); setStatusFilter(''); setPriceFilter(''); setCustomOpen(false); setDir('desc'); setPage(1); }}>
+                      onClick={() => { setOperator(''); setDateFrom(''); setDateTo(''); setStatusFilter(''); setPriceFilter(''); setSourceFilter(''); setCustomOpen(false); setDir('desc'); setPage(1); }}>
                       Clear all
                     </button>
                   )}
@@ -549,7 +569,7 @@ function OrdersPhone() {
               </div>
               {(search || statusFilter || filtersActive) && (
                 <button type="button" className="mt-3 text-sm cursor-pointer bg-transparent border-0" style={{ color: 'var(--accent)' }}
-                  onClick={() => { setSearch(''); setStatusFilter(''); setPriceFilter(''); setOperator(''); setDateFrom(''); setDateTo(''); setPage(1); }}>
+                  onClick={() => { setSearch(''); setStatusFilter(''); setPriceFilter(''); setOperator(''); setDateFrom(''); setDateTo(''); setSourceFilter(''); setPage(1); }}>
                   Clear everything
                 </button>
               )}
@@ -573,6 +593,24 @@ function OrdersPhone() {
                     ))}
                   </select>
                 );
+                const cfRow = parseJson(o.custom_fields, {}) || {};
+                const card = cfRow.online_payment;
+                const webBadges = cfRow.source === 'web' && (
+                  <span className="flex items-center gap-1 flex-wrap">
+                    <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-orange-50 border border-orange-200 text-orange-700">🌐 Web</span>
+                    {card && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[11px] font-medium border ${card.expected_amount != null ? 'bg-red-50 border-red-300 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}
+                        title={`Paid ${card.currency} ${card.amount} via ${card.provider} on ${String(card.paid_at || '').slice(0, 10)} · ref ${card.reference}${card.expected_amount != null ? ` · ORDER PRICE WAS ${card.expected_amount}` : ''}`}
+                      >
+                        💳 {card.expected_amount != null ? 'Card: amount mismatch' : 'Paid by card'}
+                      </span>
+                    )}
+                  </span>
+                );
+                const statusWithBadges = webBadges
+                  ? <span className="flex flex-col gap-1">{statusControl}{webBadges}</span>
+                  : statusControl;
                 return (
                   <li key={o.id}>
                     {/* Phone: its own card. Web: the row below, with its columns. */}
@@ -582,7 +620,7 @@ function OrdersPhone() {
                       onCheck={on => setSelected(prev => on ? [...prev, o.order_id] : prev.filter(x => x !== o.order_id))}
                       onOpen={() => setOpenOrderId(o.id)}
                       onChat={() => setDrawerCustomer({ phone: f.phone, name: f.name })}
-                      statusControl={statusControl}
+                      statusControl={statusWithBadges}
                       metaMarker={<MetaRowMarker orderId={o.order_id} clientId={clientId} state={metaStatuses[o.order_id]} />}
                       reports={reportButtons(o, f)}
                     />

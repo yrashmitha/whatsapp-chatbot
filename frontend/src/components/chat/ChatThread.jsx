@@ -5,6 +5,7 @@ import MetaTracking from '../orders/MetaTracking';
 import MetaTrackingBadge from '../orders/MetaTrackingBadge';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
+import PlaybookStrip from './PlaybookStrip';
 import AstroChartModal from './AstroChartModal';
 import HoroscopeQaPanel from './HoroscopeQaPanel';
 import TarotModal from './TarotModal';
@@ -631,6 +632,9 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
       {/* Messages waiting to be sent later, with Cancel */}
       <ScheduledBar phone={phone} clientId={clientId} />
       {scheduleOpen && <ScheduleDialog phone={phone} clientId={clientId} onClose={() => setScheduleOpen(false)} />}
+
+      {/* Sales playbook: where this customer is, and the reply for what they said */}
+      <PlaybookStrip phone={phone} clientId={clientId} onUse={setMessagePrefill} />
 
       {/* Input */}
       <MessageInput

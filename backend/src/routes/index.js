@@ -33,6 +33,7 @@ const testChatRoutes    = require('./testChat.routes');
 const summaryRoutes      = require('./summary.routes');
 const adminRoutes        = require('./admin.routes');
 const quickRepliesRoutes = require('./quickReplies.routes');
+const playbookRoutes = require('./playbook.routes');
 const callsRoutes        = require('./calls.routes');
 const voiceClipsRoutes   = require('./voice_clips.routes');
 const { publicRouter: consultPublic, adminRouter: consultAdmin } = require('./consult.routes');
@@ -128,6 +129,7 @@ function mountRoutes(app) {
   app.use('/api/test-chat',    testChatRoutes);
   app.use('/api/summary',        summaryRoutes);
   app.use('/api/quick-replies',  quickRepliesRoutes);
+  app.use('/api/playbook',       playbookRoutes);
   app.use('/api/calls',          callsRoutes);
   app.use('/api/voice-clips',    voiceClipsRoutes);
 

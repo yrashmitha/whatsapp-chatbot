@@ -96,9 +96,37 @@ async function listOrders(req, res) {
     const orders = rows.rows.map(o => ({
       ...o,
       delivery_url: o.delivery_token ? `${DELIVERY_BASE_URL}/r/${o.delivery_token}` : null,
+      ...orderLinks(o),
     }));
     res.json({ orders, total: parseInt(countRes.rows[0].count), page, limit });
   } catch (e) { res.status(e.statusCode || 500).json({ error: e.message }); }
+}
+
+// The website's client: only its orders can be paid on the website.
+const WEB_CLIENT_ID = process.env.WEB_CLIENT_ID || null;
+// Waiting for money, so a payment link still makes sense.
+const UNPAID = new Set(['pending', 'pending-payment', 'payment_identified']);
+
+/**
+ * pay_url: the website's card payment page for an unpaid order of the website's
+ * client. The page asks the CRM for the service and price, so the bare link is
+ * enough and nobody can change the amount by editing it.
+ *
+ * from_web: the customer came through the website, either an order placed there
+ * or a WhatsApp chat opened from it with a ref code. Its Purchase goes to Meta
+ * as a website conversion (services/metaConversions.js), crediting the website ad.
+ */
+function orderLinks(o) {
+  const cf = (typeof o.custom_fields === 'string'
+    ? (() => { try { return JSON.parse(o.custom_fields); } catch { return {}; } })()
+    : o.custom_fields) || {};
+  const fromWeb = cf.source === 'web' || cf.ad_via === 'website_whatsapp'
+    || Object.keys(cf).some((k) => k.startsWith('meta_'));
+  const payable = WEB_CLIENT_ID && o.client_id === WEB_CLIENT_ID && UNPAID.has(o.status);
+  return {
+    from_web: fromWeb ? (cf.source === 'web' ? 'website' : 'website_whatsapp') : null,
+    pay_url: payable ? `${DELIVERY_BASE_URL}/order/${encodeURIComponent(o.order_id)}` : null,
+  };
 }
 
 /**

@@ -22,6 +22,7 @@ import HoroscopeModal from '../components/orders/HoroscopeModal';
 import HoroscopeEditorDrawer from '../components/orders/HoroscopeEditorDrawer';
 import OrderRemarks from '../components/orders/OrderRemarks';
 import MetaTracking from '../components/orders/MetaTracking';
+import OrderWebLinks from '../components/orders/OrderWebLinks';
 import MetaRowMarker from '../components/orders/MetaRowMarker';
 import SendTemplateModal from '../components/orders/SendTemplateModal';
 import WaMessageModal from '../components/orders/WaMessageModal';
@@ -489,6 +490,7 @@ export default function OrdersWeb() {
                                 scanning the list, not after opening it. Carries
                                 its own Retry when the last attempt failed. */}
                             <MetaRowMarker orderId={o.order_id} clientId={clientId} state={metaStatuses[o.order_id]} />
+                            <OrderWebLinks order={o} />
                             {templateSends[o.order_id] && (
                               <span className="text-xs px-1.5 py-0.5 rounded-md font-medium shrink-0"
                                     style={{ background: 'rgba(217,119,6,0.12)', color: '#b45309' }}

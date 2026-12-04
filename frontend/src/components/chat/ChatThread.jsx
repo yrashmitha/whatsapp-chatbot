@@ -3,6 +3,7 @@ import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tansta
 import api from '../../lib/api';
 import MetaTracking from '../orders/MetaTracking';
 import MetaTrackingBadge from '../orders/MetaTrackingBadge';
+import OrderWebLinks from '../orders/OrderWebLinks';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
 import PlaybookStrip from './PlaybookStrip';
@@ -566,6 +567,7 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
                       summary on the header above says whether to bother
                       opening this at all. */}
                   <MetaTracking orderId={o.order_id} clientId={clientId} compact />
+                  <OrderWebLinks order={o} />
                   {o.delivery_url && (
                     <button
                       onClick={() => navigator.clipboard.writeText(o.delivery_url).then(

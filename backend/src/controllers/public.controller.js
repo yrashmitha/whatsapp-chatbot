@@ -228,7 +228,10 @@ function expectedPrice(cf) {
  * Asked by the website BEFORE it opens Stripe Checkout, so a customer is never
  * sent to pay for an order the CRM can't record (missing, already paid, CRM
  * down — the website treats any non-2xx as "don't take the payment").
- * Response: { ok, payable, reason?, price }
+ * Response: { ok, payable, reason?, price, service }
+ *
+ * Also what lets a bare /order/<id> link take a card payment: an order made in
+ * WhatsApp has no service or price in its link, so the website asks here.
  */
 async function publicPayable(req, res) {
   const orderId = String(req.params.id || '');
@@ -237,13 +240,14 @@ async function publicPayable(req, res) {
     if (!order) return res.status(404).json({ error: 'Order not found', payable: false });
     const cf = order.custom_fields || {};
     const price = expectedPrice(cf);
+    const service = cf.service_name || cf.selected_service || cf.product || null;
     if (PAID_STATUSES.includes(order.status) || cf.online_payment?.status === 'captured') {
-      return res.json({ ok: true, payable: false, reason: 'already_paid', price });
+      return res.json({ ok: true, payable: false, reason: 'already_paid', price, service });
     }
     if (!PAYABLE_STATUSES.includes(order.status)) {
-      return res.json({ ok: true, payable: false, reason: `status_${order.status}`, price });
+      return res.json({ ok: true, payable: false, reason: `status_${order.status}`, price, service });
     }
-    res.json({ ok: true, payable: true, price });
+    res.json({ ok: true, payable: true, price, service });
   } catch (e) {
     console.error('[PUBLIC-PAYABLE]', e.message);
     res.status(500).json({ error: 'Could not check order' });

@@ -216,11 +216,20 @@ async function loadWebOrder(orderId) {
   return rows[0] || null;
 }
 
-/** The price recorded when the order was taken, or null when unknown. */
+/**
+ * The price recorded when the order was taken, or null when unknown.
+ *
+ * The figure is found inside whatever was typed around it, as services/
+ * salesCredit.js orderValue does. Dropping every character but digits and dots
+ * kept the dot of "රු." and read "රු. 3,490" as .3490: a card payment for 0.349.
+ */
 function expectedPrice(cf) {
-  const raw = cf?.service_price ?? cf?.price;
-  const n = Number(String(raw ?? '').replace(/[^0-9.]/g, ''));
-  return Number.isFinite(n) && n > 0 ? n : null;
+  for (const raw of [cf?.service_price, cf?.price]) {
+    const m = String(raw ?? '').match(/[0-9][0-9, ]*(?:\.[0-9]+)?/);
+    const n = m ? parseFloat(m[0].replace(/[, ]/g, '')) : NaN;
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
 }
 
 /**

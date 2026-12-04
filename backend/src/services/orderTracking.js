@@ -10,6 +10,16 @@ const TRACK_DONE = new Set(['delivered', 'done', 'complete']);
 const TRACK_DEAD = new Set(['cancelled', 'refunded']);
 const TRACK_PAID = new Set(['payment_received', 'paid']);
 
+/** The figure inside a typed price such as "රු. 3,490", or null. */
+function priceOf(cf) {
+  for (const raw of [cf.price, cf.service_price]) {
+    const m = String(raw ?? '').match(/[0-9][0-9, ]*(?:\.[0-9]+)?/);
+    const n = m ? parseFloat(m[0].replace(/[, ]/g, '')) : NaN;
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
+
 /** Where an order is, in the customer's terms. */
 function trackView(o) {
   const cf = (typeof o.custom_fields === 'string' ? JSON.parse(o.custom_fields || '{}') : o.custom_fields) || {};
@@ -31,7 +41,7 @@ function trackView(o) {
     created_at: o.created_at,
     name: first,
     service: cf.service_name || cf.selected_service || cf.product || null,
-    amount: Number(cf.price || cf.service_price) || null,
+    amount: priceOf(cf),
     stage,
     paid_via: !paid ? null : cardPaid ? 'card' : 'bank',
     paid_at: !paid ? null : (card?.captured_at || o.credited_at || slip?.date || null),
@@ -42,7 +52,7 @@ function trackView(o) {
     // What a receipt needs, once paid: the payment's own reference and amount.
     receipt: !paid ? null : {
       reference: (cardPaid ? card.reference : slip?.ref) || null,
-      amount: Number(cardPaid ? card.amount : slip?.amount) || Number(cf.price || cf.service_price) || null,
+      amount: Number(cardPaid ? card.amount : slip?.amount) || priceOf(cf),
       currency: (cardPaid && card.currency) || 'LKR',
     },
   };

@@ -250,13 +250,16 @@ async function publicPayable(req, res) {
     const cf = order.custom_fields || {};
     const price = expectedPrice(cf);
     const service = cf.service_name || cf.selected_service || cf.product || null;
+    // First name only, so the customer sees the order is theirs. Order ids run
+    // in sequence and this page needs no login: never more than a first name.
+    const name = String(cf.customer_name || '').trim().split(/\s+/)[0].slice(0, 30) || null;
     if (PAID_STATUSES.includes(order.status) || cf.online_payment?.status === 'captured') {
-      return res.json({ ok: true, payable: false, reason: 'already_paid', price, service });
+      return res.json({ ok: true, payable: false, reason: 'already_paid', price, service, name });
     }
     if (!PAYABLE_STATUSES.includes(order.status)) {
-      return res.json({ ok: true, payable: false, reason: `status_${order.status}`, price, service });
+      return res.json({ ok: true, payable: false, reason: `status_${order.status}`, price, service, name });
     }
-    res.json({ ok: true, payable: true, price, service });
+    res.json({ ok: true, payable: true, price, service, name });
   } catch (e) {
     console.error('[PUBLIC-PAYABLE]', e.message);
     res.status(500).json({ error: 'Could not check order' });

@@ -30,6 +30,20 @@ function priceCondition(raw, params) {
 }
 
 /**
+ * The SQL for ?source=. "web" means the customer came through the website:
+ * an order placed there (source=web) or one made in WhatsApp after a tap on
+ * the site (ad_via=website_whatsapp). Matching only source=web left the
+ * Website filter empty while most website customers order in chat.
+ */
+function sourceCondition(source, params, alias = '') {
+  if (!source) return null;
+  const cf = `${alias}custom_fields`;
+  if (source === 'web') return `(${cf}->>'source'='web' OR ${cf}->>'ad_via'='website_whatsapp')`;
+  params.push(source);
+  return `${cf}->>'source'=$${params.length}`;
+}
+
+/**
  * GET /api/orders — paginated order list with optional status and search filters.
  *
  * @param {import('express').Request}  req
@@ -64,7 +78,8 @@ async function listOrders(req, res) {
     const conditions = [];
     const params = [];
     if (clientId)   { params.push(clientId);        conditions.push(`o.client_id=$${params.length}`); }
-    if (source)     { params.push(source);          conditions.push(`o.custom_fields->>'source'=$${params.length}`); }
+    const srcCond = sourceCondition(source, params, 'o.');
+    if (srcCond) conditions.push(srcCond);
     if (status)     { params.push(status);           conditions.push(`o.status=$${params.length}`); }
     if (search)     { params.push(`%${search}%`);   conditions.push(`(o.order_id ILIKE $${params.length} OR o.phone_number ILIKE $${params.length})`); }
     if (date_from)  { params.push(date_from);        conditions.push(`(o.created_at AT TIME ZONE '${TZ}')::date >= $${params.length}::date`); }
@@ -79,7 +94,8 @@ async function listOrders(req, res) {
     const countConditions = [];
     const countParams = [];
     if (clientId)   { countParams.push(clientId);       countConditions.push(`client_id=$${countParams.length}`); }
-    if (source)     { countParams.push(source);         countConditions.push(`custom_fields->>'source'=$${countParams.length}`); }
+    const countSrc = sourceCondition(source, countParams);
+    if (countSrc) countConditions.push(countSrc);
     if (status)     { countParams.push(status);          countConditions.push(`status=$${countParams.length}`); }
     if (search)     { countParams.push(`%${search}%`);  countConditions.push(`(order_id ILIKE $${countParams.length} OR phone_number ILIKE $${countParams.length})`); }
     if (date_from)  { countParams.push(date_from);       countConditions.push(`(created_at AT TIME ZONE '${TZ}')::date >= $${countParams.length}::date`); }
@@ -147,7 +163,8 @@ async function exportOrders(req, res) {
     const conditions = [];
     const params = [];
     if (clientId)  { params.push(clientId);       conditions.push(`o.client_id=$${params.length}`); }
-    if (source)    { params.push(source);          conditions.push(`o.custom_fields->>'source'=$${params.length}`); }
+    const srcCond = sourceCondition(source, params, 'o.');
+    if (srcCond) conditions.push(srcCond);
     if (status)    { params.push(status);          conditions.push(`o.status=$${params.length}`); }
     if (search)    { params.push(`%${search}%`);  conditions.push(`(o.order_id ILIKE $${params.length} OR o.phone_number ILIKE $${params.length})`); }
     if (date_from) { params.push(date_from);       conditions.push(`(o.created_at AT TIME ZONE '${TZ}')::date >= $${params.length}::date`); }
@@ -611,7 +628,7 @@ async function webOrdersCount(req, res) {
     // Every web order, grouped by status: `any` decides whether this client
     // gets a Web Orders tab at all; `total` is what needs action now.
     const params = [];
-    let where = `custom_fields->>'source'='web'`;
+    let where = sourceCondition('web', params);
     if (clientId) { params.push(clientId); where += ` AND client_id=$1`; }
     const r = await db.pgQuery(
       `SELECT status, COUNT(*)::int AS n FROM orders WHERE ${where} GROUP BY status`,

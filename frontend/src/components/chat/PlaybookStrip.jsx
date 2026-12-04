@@ -101,10 +101,16 @@ export default function PlaybookStrip({ phone, clientId, onUse }) {
 
   const textMutation = useMutation({
     mutationFn: ({ step, text }) => api.put(`/playbook/text/${step}`, { text }, { params }).then(r => r.data),
-    onSuccess: () => {
+    onSuccess: (res) => {
       setEditing(false);
       qc.invalidateQueries({ queryKey: ['playbook'] });
-      toast.success?.('Message saved');
+      // Saved wording goes straight into the box, so fixing a reply and
+      // sending it is one flow.
+      const own = res?.text || '';
+      const nowAuto = autoValues(qc.getQueryData(key)?.config);
+      const need = tokensOf(own).filter(t => !AUTO.includes(t) || !nowAuto[t]);
+      if (own && !need.length) onUse(fill(own, nowAuto));
+      toast.success?.(need.length ? 'Saved. Tap the step chip ▸ Put this message in the box.' : 'Saved and put in the box');
     },
     onError: err => toast.error(err?.response?.data?.error || 'Could not save the message'),
   });
@@ -175,6 +181,12 @@ export default function PlaybookStrip({ phone, clientId, onUse }) {
                 className="h-8 px-3 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 cursor-pointer">
                 📅 {config.portal_date ? `Portal ${auto.portal_date} · ${auto.slots_left || '?'} left` : 'Set portal date'}
               </button>
+              {!step.auto && step.text && (
+                <button type="button" onClick={() => goTo(stepId)}
+                  className="h-8 px-3 rounded-lg bg-emerald-600 text-white cursor-pointer">
+                  ⬇️ Put this message in the box
+                </button>
+              )}
               {canEdit && !step.auto && step.text && (
                 <button type="button" onClick={() => { setShowSteps(false); setEditing(true); }}
                   className="h-8 px-3 rounded-lg border border-slate-200 text-slate-700 cursor-pointer">
@@ -183,13 +195,13 @@ export default function PlaybookStrip({ phone, clientId, onUse }) {
               )}
             </div>
           </div>
-          <div className="px-3 pt-2 text-[11px] text-slate-500">Move this customer to:</div>
+          <div className="px-3 pt-2 text-[11px] text-slate-500">Go to a step (its message goes into the box):</div>
           {playbook.lanes.map(lane => (
             <div key={lane.title}>
               <div className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{lane.title}</div>
               {lane.steps.map(id => (
                 <button key={id} type="button"
-                  onClick={() => { setShowSteps(false); stepMutation.mutate(id); setPending(null); }}
+                  onClick={() => goTo(id)}
                   className={`block w-full text-left px-3 py-2 text-[13px] cursor-pointer ${id === stepId ? 'bg-amber-100 font-medium' : 'hover:bg-slate-50'}`}>
                   {playbook.steps[id].title}
                 </button>

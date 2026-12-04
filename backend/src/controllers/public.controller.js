@@ -253,13 +253,17 @@ async function publicPayable(req, res) {
     // First name only, so the customer sees the order is theirs. Order ids run
     // in sequence and this page needs no login: never more than a first name.
     const name = String(cf.customer_name || '').trim().split(/\s+/)[0].slice(0, 30) || null;
+    // Where the order is, so a paid customer who opens the link again sees its
+    // progress, not a pay button. Stage and dates only: no report link.
+    const t = trackView(order);
+    const progress = { created_at: t.created_at, stage: t.stage, paid_via: t.paid_via, paid_at: t.paid_at, ready_at: t.ready_at };
     if (PAID_STATUSES.includes(order.status) || cf.online_payment?.status === 'captured') {
-      return res.json({ ok: true, payable: false, reason: 'already_paid', price, service, name });
+      return res.json({ ok: true, payable: false, reason: 'already_paid', price, service, name, ...progress });
     }
     if (!PAYABLE_STATUSES.includes(order.status)) {
-      return res.json({ ok: true, payable: false, reason: `status_${order.status}`, price, service, name });
+      return res.json({ ok: true, payable: false, reason: `status_${order.status}`, price, service, name, ...progress });
     }
-    res.json({ ok: true, payable: true, price, service, name });
+    res.json({ ok: true, payable: true, price, service, name, ...progress });
   } catch (e) {
     console.error('[PUBLIC-PAYABLE]', e.message);
     res.status(500).json({ error: 'Could not check order' });

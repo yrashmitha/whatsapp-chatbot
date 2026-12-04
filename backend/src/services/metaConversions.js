@@ -227,6 +227,9 @@ function _eventTime(when) {
   return t;
 }
 
+// Meta's click-through attribution window for a WhatsApp ad click.
+const CLICK_WINDOW_DAYS = 7;
+
 /**
  * Fire a Meta Conversions API event. Looks up customer name automatically.
  * Silent no-op if the addon isn't enabled or config is missing.
@@ -250,20 +253,6 @@ async function fireCAPIEvent(clientId, eventName, phone, customData = {}, opts =
   try {
     const cfg = await _getConfig(clientId);
     if (!cfg) return result;
-
-    // The click that started this conversation, if it came from an ad. This is
-    // what turns the event from "somebody bought" into "this ad produced a
-    // customer", which is the only version Meta can optimise on.
-    let ctwaClid = null;
-    if (db.IS_PG) {
-      const r = await db.pgQuery(
-        `SELECT ctwa_clid FROM ad_referrals
-          WHERE client_id=$1 AND phone_number=$2 AND ctwa_clid IS NOT NULL
-          ORDER BY created_at DESC LIMIT 1`,
-        [clientId, phone]
-      ).catch(() => ({ rows: [] }));
-      ctwaClid = r.rows[0]?.ctwa_clid || null;
-    }
 
     // Meta will not accept a business_messaging conversion without both the
     // channel and the account that owns the conversation. Captured from the
@@ -298,6 +287,29 @@ async function fireCAPIEvent(clientId, eventName, phone, customData = {}, opts =
         const v = orderValue(cf);
         if (v > 0) data.value = v;
       }
+    }
+
+    // The click that started this conversation, if it came from an ad. This is
+    // what turns the event from "somebody bought" into "this ad produced a
+    // customer", which is the only version Meta can optimise on.
+    //
+    // Asked only for an order that did not come through the website. The click
+    // belongs to the phone number, not the order: a customer who once tapped a
+    // WhatsApp ad and weeks later paid by card on the website, from a website
+    // ad, was sent as a WhatsApp sale. The sale went to the old click, the
+    // order's own browser ids were thrown away, and it no longer matched the
+    // pixel's copy of the same Purchase. And only a recent click: Meta credits
+    // a click for 7 days, so an older one cannot claim the sale anyway.
+    let ctwaClid = null;
+    if (db.IS_PG && !web) {
+      const r = await db.pgQuery(
+        `SELECT ctwa_clid FROM ad_referrals
+          WHERE client_id=$1 AND phone_number=$2 AND ctwa_clid IS NOT NULL
+            AND created_at > NOW() - INTERVAL '${CLICK_WINDOW_DAYS} days'
+          ORDER BY created_at DESC LIMIT 1`,
+        [clientId, phone]
+      ).catch(() => ({ rows: [] }));
+      ctwaClid = r.rows[0]?.ctwa_clid || null;
     }
 
     const userData = buildUserData(phone, birthDate);

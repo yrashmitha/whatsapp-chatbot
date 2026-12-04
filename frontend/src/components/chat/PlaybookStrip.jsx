@@ -66,11 +66,9 @@ export default function PlaybookStrip({ phone, clientId, onUse }) {
   const params = clientId ? { client_id: clientId } : {};
   const key = ['playbook', phone, clientId];
 
-  const [open, setOpen] = useState(() => localStorage.getItem('pb_closed') !== '1');
   const [pending, setPending] = useState(null);      // { to, fields: {name: value} } while blanks are typed
   const [showSteps, setShowSteps] = useState(false);
   const [showPortal, setShowPortal] = useState(false);
-  const [noteOpen, setNoteOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const perms = usePermissions();
   const canEdit = perms.can('settings.quick_replies');
@@ -119,15 +117,11 @@ export default function PlaybookStrip({ phone, clientId, onUse }) {
   const stepId = data.state?.step || playbook.start;
   const step = playbook.steps[stepId] || playbook.steps[playbook.start];
 
-  const toggle = () => {
-    localStorage.setItem('pb_closed', open ? '1' : '0');
-    setOpen(o => !o);
-  };
-
   const goTo = (to) => {
     setPending(null);
-    setNoteOpen(false);
     setEditing(false);
+    setShowSteps(false);
+    setShowPortal(false);
     const target = playbook.steps[to];
     if (!target) return;
     if (target.auto || !target.text) { stepMutation.mutate(to); return; }
@@ -151,33 +145,45 @@ export default function PlaybookStrip({ phone, clientId, onUse }) {
     setPending(null);
   };
 
-  const chip = 'shrink-0 h-9 px-3 rounded-full border text-[13px] leading-none cursor-pointer whitespace-nowrap';
+  const chip = 'shrink-0 h-7 px-2.5 rounded-full border text-[12px] leading-none cursor-pointer whitespace-nowrap';
+  const tool = 'shrink-0 h-7 px-2 rounded-full border border-amber-300 bg-amber-100/70 text-[12px] leading-none text-amber-900 cursor-pointer whitespace-nowrap';
+  const panel = 'mb-1.5 max-h-[45vh] overflow-y-auto';
+  const closeAll = () => { setShowSteps(false); setShowPortal(false); setEditing(false); };
+  const toggleOnly = (which) => {
+    const was = { steps: showSteps, portal: showPortal }[which];
+    closeAll();
+    if (!was) ({ steps: setShowSteps, portal: setShowPortal })[which](true);
+  };
 
   return (
-    <div className="border-t border-slate-200 bg-amber-50/60 px-3 pt-2 pb-2 text-sm" aria-label="Playbook">
-      {/* Where this customer is */}
-      <div className="flex items-center gap-2 min-w-0">
-        <button type="button" onClick={() => setShowSteps(s => !s)}
-          className="flex-1 min-w-0 text-left flex items-center gap-1.5 cursor-pointer" aria-expanded={showSteps}>
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 shrink-0">{playbook.title}</span>
-          <span className="truncate font-medium text-slate-800">{step.title}</span>
-          <span className="text-slate-400 shrink-0" aria-hidden="true">▾</span>
-        </button>
-        <button type="button" onClick={() => setShowPortal(s => !s)} title="Portal date and slots"
-          className="shrink-0 h-8 px-2 rounded-lg border border-amber-200 bg-white text-[12px] text-amber-800 cursor-pointer">
-          {config.portal_date ? `${auto.portal_date} · ${auto.slots_left || '?'} left` : 'Set portal'}
-        </button>
-        <button type="button" onClick={toggle} aria-label={open ? 'Hide playbook' : 'Show playbook'}
-          className="shrink-0 w-8 h-8 rounded-lg text-slate-500 hover:bg-amber-100 cursor-pointer">{open ? '–' : '+'}</button>
-      </div>
-
+    <div className="border-t border-slate-200 bg-amber-50/70 px-2 py-1.5 text-sm" aria-label="Playbook">
+      {/* Panels open above the one row, only when asked for */}
       {showPortal && (
-        <PortalForm config={config} saving={configMutation.isPending}
-          onSave={cfg => configMutation.mutate(cfg)} onCancel={() => setShowPortal(false)} />
+        <div className={panel}>
+          <PortalForm config={config} saving={configMutation.isPending}
+            onSave={cfg => configMutation.mutate(cfg)} onCancel={() => setShowPortal(false)} />
+        </div>
       )}
 
       {showSteps && (
-        <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-amber-200 bg-white">
+        <div className={`${panel} rounded-lg border border-amber-200 bg-white`}>
+          <div className="p-2.5 text-[12px] text-amber-900 border-b border-amber-100">
+            <div className="font-medium text-slate-800">Now: {step.title}</div>
+            {step.note && <p className="mt-1">💡 {step.note}</p>}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <button type="button" onClick={() => { setShowSteps(false); setShowPortal(true); }}
+                className="h-8 px-3 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 cursor-pointer">
+                📅 {config.portal_date ? `Portal ${auto.portal_date} · ${auto.slots_left || '?'} left` : 'Set portal date'}
+              </button>
+              {canEdit && !step.auto && step.text && (
+                <button type="button" onClick={() => { setShowSteps(false); setEditing(true); }}
+                  className="h-8 px-3 rounded-lg border border-slate-200 text-slate-700 cursor-pointer">
+                  ✏️ Edit message{step.edited ? ' (edited)' : ''}
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="px-3 pt-2 text-[11px] text-slate-500">Move this customer to:</div>
           {playbook.lanes.map(lane => (
             <div key={lane.title}>
               <div className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{lane.title}</div>
@@ -193,63 +199,53 @@ export default function PlaybookStrip({ phone, clientId, onUse }) {
         </div>
       )}
 
-      {open && !showSteps && (
-        <>
-          {step.note && (
-            <button type="button" onClick={() => setNoteOpen(o => !o)}
-              className={`mt-1 block w-full text-left text-[12px] text-amber-900 cursor-pointer ${noteOpen ? '' : 'truncate'}`}>
-              💡 {step.note}
-            </button>
-          )}
-
-          {canEdit && !step.auto && step.text && !pending && !editing && (
-            <button type="button" onClick={() => setEditing(true)}
-              className="mt-1 text-[12px] text-slate-500 underline cursor-pointer">✏️ Edit this step's message{step.edited ? ' (edited)' : ''}</button>
-          )}
-
-          {editing ? (
-            <EditForm step={step} saving={textMutation.isPending}
-              onSave={text => textMutation.mutate({ step: stepId, text })}
-              onCancel={() => setEditing(false)} />
-          ) : pending ? (
-            <div className="mt-2 space-y-2">
-              <div className="text-[12px] text-slate-600">{playbook.steps[pending.to].title}: fill in, then Use</div>
-              {Object.keys(pending.fields).map((name, i) => (
-                <label key={name} className="block">
-                  <span className="block text-[11px] text-slate-500 mb-0.5">
-                    {AUTO_LABEL[name] || name}{isOptional(name) ? ' (optional)' : ''}
-                  </span>
-                  <input
-                    autoFocus={i === 0}
-                    value={pending.fields[name]}
-                    onChange={e => setPending(p => ({ ...p, fields: { ...p.fields, [name]: e.target.value } }))}
-                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyPending(); } }}
-                    className="w-full h-10 px-3 rounded-lg border border-amber-300 bg-yellow-50 text-[15px]"
-                  />
-                </label>
-              ))}
-              <div className="flex gap-2">
-                <button type="button" onClick={applyPending}
-                  className="flex-1 h-10 rounded-lg bg-emerald-600 text-white font-medium cursor-pointer">Use</button>
-                <button type="button" onClick={() => setPending(null)}
-                  className="h-10 px-4 rounded-lg border border-slate-200 bg-white text-slate-600 cursor-pointer">Cancel</button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="mt-1.5 text-[11px] text-slate-500">Customer:</div>
-              <div className="mt-1 flex gap-1.5 overflow-x-auto pb-0.5 -mx-3 px-3" style={{ scrollbarWidth: 'none' }}>
-                {step.next.map(n => (
-                  <button key={`${n.label}-${n.to}`} type="button" onClick={() => goTo(n.to)}
-                    className={`${chip} border-amber-300 bg-white text-slate-800 active:bg-amber-100`}>
-                    {n.label}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </>
+      {editing && (
+        <div className={panel}>
+          <EditForm step={step} saving={textMutation.isPending}
+            onSave={text => textMutation.mutate({ step: stepId, text })}
+            onCancel={() => setEditing(false)} />
+        </div>
       )}
+
+      {pending && (
+        <div className={`${panel} space-y-1.5`}>
+          <div className="text-[12px] text-slate-600">{playbook.steps[pending.to].title}: fill in, then Use</div>
+          {Object.keys(pending.fields).map((name, i) => (
+            <label key={name} className="block">
+              <span className="block text-[11px] text-slate-500 mb-0.5">
+                {AUTO_LABEL[name] || name}{isOptional(name) ? ' (optional)' : ''}
+              </span>
+              <input
+                autoFocus={i === 0}
+                value={pending.fields[name]}
+                onChange={e => setPending(p => ({ ...p, fields: { ...p.fields, [name]: e.target.value } }))}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyPending(); } }}
+                className="w-full h-9 px-3 rounded-lg border border-amber-300 bg-yellow-50 text-[15px]"
+              />
+            </label>
+          ))}
+          <div className="flex gap-2">
+            <button type="button" onClick={applyPending}
+              className="flex-1 h-9 rounded-lg bg-emerald-600 text-white font-medium cursor-pointer">Use</button>
+            <button type="button" onClick={() => setPending(null)}
+              className="h-9 px-4 rounded-lg border border-slate-200 bg-white text-slate-600 cursor-pointer">Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {/* The one row: where this customer is, then what they just said */}
+      <div className="flex items-center gap-1.5 min-w-0">
+        <button type="button" onClick={() => toggleOnly('steps')} aria-expanded={showSteps} title="Change step"
+          className={`${tool} max-w-[7rem] truncate ${!config.portal_date ? 'ring-2 ring-red-300' : ''}`}>{step.title} ▾</button>
+        <div className="flex-1 min-w-0 flex gap-1.5 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
+          {step.next.map(n => (
+            <button key={`${n.label}-${n.to}`} type="button" onClick={() => goTo(n.to)}
+              className={`${chip} border-slate-300 bg-white text-slate-800 active:bg-amber-100`}>
+              {n.label}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

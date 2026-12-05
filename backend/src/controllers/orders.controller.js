@@ -120,8 +120,9 @@ async function listOrders(req, res) {
 
 // The website's client: only its orders can be paid on the website.
 const WEB_CLIENT_ID = process.env.WEB_CLIENT_ID || null;
-// Waiting for money, so a payment link still makes sense.
-const UNPAID = new Set(['pending', 'pending-payment', 'payment_identified']);
+// Orders still waiting for money. Not payment_identified: a slip has come, so a
+// card link would invite a second payment.
+const UNPAID = new Set(['pending', 'pending-payment']);
 
 /**
  * pay_url: the website's card payment page for an unpaid order of the website's

@@ -560,7 +560,7 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
           {ordersOpen && (
             <div className="px-3 pb-2 flex flex-col gap-1.5">
               {customerOrders.map(o => (
-                <div key={o.order_id} className="flex items-center gap-2 text-xs bg-slate-50 rounded-lg px-3 py-2">
+                <div key={o.order_id} className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs bg-slate-50 rounded-lg px-3 py-2">
                   <span className="font-mono font-semibold text-slate-700 shrink-0">#{o.order_id}</span>
                   <span className="text-slate-400 shrink-0">{new Date(o.created_at).toLocaleDateString()}</span>
                   {/* The detail, and the Retry button when a send failed. The

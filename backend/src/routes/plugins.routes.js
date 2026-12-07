@@ -86,6 +86,13 @@ const {
 } = require('../controllers/delivery.controller');
 
 // Memory-storage upload for aura selfie (max 10 MB, images only)
+const {
+  getRemedyPlan,
+  suggestRemedyPlanHandler,
+  saveRemedyPlan,
+  downloadRemedyPlanPdf,
+} = require('../controllers/remedyPlan.controller');
+
 const auraUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
@@ -109,6 +116,10 @@ router.post('/horoscope/regenerate-quantum-section/:orderId',   jwtAuth, require
 router.post('/horoscope/regenerate-section/:orderId',            jwtAuth, requirePermission('ai.generate_report'), orderScope, regenerateHoroscopeSectionHandler);
 router.get('/horoscope/download/:orderId',        jwtAuth, requirePermission('reports.download'), orderScope, downloadHoroscope);
 router.get('/horoscope/download-pdf/:orderId',    jwtAuth, requirePermission('reports.download'), orderScope, downloadHoroscopePdf);
+router.get('/horoscope/remedy-plan/:orderId',          jwtAuth, requirePermission('orders.view'), orderScope, getRemedyPlan);
+router.post('/horoscope/remedy-plan/:orderId/suggest', jwtAuth, requirePermission('ai.generate_report'), orderScope, suggestRemedyPlanHandler);
+router.patch('/horoscope/remedy-plan/:orderId',        jwtAuth, requirePermission('reports.edit'), orderScope, saveRemedyPlan);
+router.get('/horoscope/remedy-plan-pdf/:orderId',      jwtAuth, requirePermission('reports.download'), orderScope, downloadRemedyPlanPdf);
 router.get('/horoscope/download-quantum-docx/:orderId', jwtAuth, requirePermission('reports.download'), orderScope, downloadQuantumDocx);
 router.get('/horoscope/download-quantum-pdf/:orderId',  jwtAuth, requirePermission('reports.download'), orderScope, downloadQuantumPdf);
 router.patch('/horoscope/wa-message/:orderId',           jwtAuth, requirePermission('reports.edit'), orderScope, saveWaMessageHandler);

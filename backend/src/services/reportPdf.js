@@ -290,7 +290,7 @@ body{margin:0;font-family:Noto;color:${INK};font-size:10.5pt;line-height:1.78;-w
 .logo.round{width:78mm;height:78mm;border-radius:50%;padding:3.2mm;background:conic-gradient(${GOLD},#e7c675,${GOLD},#8e6118,${GOLD});box-shadow:0 0 0 1.4mm ${PAPER},0 0 0 1.9mm ${RED}}
 .logo.round img{width:100%;height:100%;max-width:none;max-height:none;border-radius:50%;object-fit:cover}
 .brand{font-family:Abhaya;font-weight:700;font-size:30pt;color:${RED};margin:10mm 0 0;line-height:1.2}
-.rtitle{font-family:Abhaya;font-weight:700;font-size:17pt;color:${GOLD};margin-top:2mm}
+.rtitle{font-family:Abhaya;font-weight:700;font-size:21pt;color:${GOLD};margin-top:2mm}
 .who{margin:14mm auto 0;width:125mm;border-top:.8pt solid ${GOLD};border-bottom:.8pt solid ${GOLD};padding:5mm 0 4mm}
 .who .nm{font-family:Abhaya;font-weight:700;font-size:23pt;line-height:1.3}
 .who .bd{font-size:10.5pt;color:#4a3828}
@@ -339,6 +339,29 @@ h2{font-family:Abhaya;font-weight:700;color:${RED};font-size:24pt;line-height:1.
 .plan .contact{display:inline-block;background:${RED};color:#fff6e2;border-radius:10mm;padding:2mm 7mm;font-weight:700;font-size:11pt;margin-bottom:3mm}
 .plan .fine{font-size:8.8pt;color:#6b5843}
 .sign{text-align:right;margin-top:12mm;font-weight:700}
+/* remedy plan */
+.rp ~ .plan{break-before:auto;margin-top:8mm}
+.rp-intro p{text-align:justify;margin:0 0 3mm}
+.rp-issue{margin:0 0 9mm}
+.rp-issue h3{font-family:Abhaya;font-weight:700;color:${RED};font-size:21pt;line-height:1.4;margin:0 0 1mm;break-after:avoid}
+.rp-issue .why{margin:0 0 3mm;text-align:justify}
+.rp-box{border:.8pt solid ${GOLD};border-radius:1.5mm;padding:3mm 4.5mm 1.5mm;margin:0 0 3mm;break-inside:avoid}
+.rp-box .lbl{font-family:Abhaya;font-weight:700;font-size:15.5pt;color:${GOLD};margin:0 0 1.5mm}
+.rp-box ul{list-style:none;padding:0;margin:0}
+.rp-box li{position:relative;padding-left:7mm;margin:0 0 1.6mm}
+.rp-box li:before{content:"";position:absolute;left:0;top:2.2mm;width:4.2mm;height:3mm;background:${svgUrl(lotus(GOLD, RED))} center/contain no-repeat}
+.rp-offer{display:flex;gap:4mm;align-items:baseline;border-top:.4pt dotted #cdb68a;padding:2mm 0}
+.rp-offer:first-of-type{border-top:0}
+.rp-offer .nm{font-weight:700;color:${RED}}
+.rp-offer .dt{display:block;font-size:9.6pt;color:#4a3828}
+.rp-offer .pr{margin-left:auto;font-family:Abhaya;font-weight:700;font-size:13pt;white-space:nowrap}
+.rp-we{background:#fdf6e6;border-color:${RED};border-left:3pt solid ${RED}}
+.rp-we .lbl{color:${RED}}
+.rp-sum{break-inside:avoid;margin:4mm 0 0}
+.rp-sum table{width:100%;border-collapse:collapse;font-size:10.5pt}
+.rp-sum td{padding:2mm 1mm;border-bottom:.4pt solid #e2d3b0}
+.rp-sum td:last-child{text-align:right;font-family:Abhaya;font-weight:700;font-size:12.5pt;white-space:nowrap}
+.rp-sum tr.tot td{border-bottom:0;border-top:1pt solid ${RED};color:${RED};font-weight:700;font-size:12pt}
 `;
 }
 
@@ -349,11 +372,8 @@ h2{font-family:Abhaya;font-weight:700;color:${RED};font-size:24pt;line-height:1.
  * @returns {string}
  */
 function buildHtml(model, brand, pageOf) {
-  const cover = model.cover || {};
-  const logo = brand.logo
-    ? `<div class="logo${isSquare(brand.logo.buffer) ? ' round' : ''}"><img src="data:image/${brand.logo.type === 'jpg' ? 'jpeg' : 'png'};base64,${brand.logo.buffer.toString('base64')}"></div>`
-    : '';
-  const frame = '<div class="frame"><div class="band t"></div><div class="band b"></div><div class="band l"></div><div class="band r"></div><i class="cn a"></i><i class="cn b"></i><i class="cn c"></i><i class="cn d"></i></div>';
+
+  if (model.remedy) return pageHtml(model, brand, remedyHtml(model.remedy), renderTeaser(model.teaser), '');
 
   const pages = (model.pages || []).filter((p) => p && (p.content || (p.items && p.items.length)));
   let n = 0;
@@ -379,6 +399,16 @@ function buildHtml(model, brand, pageOf) {
       `<li${r.extra ? ' class="extra"' : ''}><a href="#${r.id}"><span class="n">${esc(r.num)}</span><span class="t">${inline(r.title)}</span><span class="p">${pageOf[r.id] ?? ''}</span></a></li>`).join('')}</ol></section>`
     : '';
 
+  return pageHtml(model, brand, pagesHtml, teaser, toc);
+}
+
+/** The whole document: liyawela cover, then the inner pages. */
+function pageHtml(model, brand, pagesHtml, teaser, toc) {
+  const cover = model.cover || {};
+  const logo = brand.logo
+    ? `<div class="logo${isSquare(brand.logo.buffer) ? ' round' : ''}"><img src="data:image/${brand.logo.type === 'jpg' ? 'jpeg' : 'png'};base64,${brand.logo.buffer.toString('base64')}"></div>`
+    : '';
+  const frame = '<div class="frame"><div class="band t"></div><div class="band b"></div><div class="band l"></div><div class="band r"></div><i class="cn a"></i><i class="cn b"></i><i class="cn c"></i><i class="cn d"></i></div>';
   const sign = brand.signature
     ? `<div class="sign">මෙයට,<br>${esc(brand.signature)}</div>`
     : '';
@@ -398,6 +428,40 @@ ${teaser}
 ${sign}
 </div></div>
 </body></html>`;
+}
+
+const money = (n) => (Number(n) > 0 ? `රු. ${Number(n).toLocaleString('en-US')}` : '');
+
+/**
+ * The body of a remedy plan: intro, one block per issue (what the customer can
+ * do themselves, then what the business does for them, with prices), and a
+ * price summary.
+ *
+ * @param {{intro?: string, issues?: Array, labels?: Object}} plan
+ */
+function remedyHtml(plan) {
+  const L = { self: 'ඔබටම කළ හැකි', we: 'අපි ඔබ වෙනුවෙන් කරන්නම්', sum: 'අපි ඔබ වෙනුවෙන් කරන පිළියම්', total: 'සියල්ලම කරනවා නම්', ...(plan.labels || {}) };
+  const issues = (plan.issues || []).filter((x) => x && (x.title || (x.self || []).length || (x.offers || []).length));
+  const intro = String(plan.intro || '').split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => `<p>${inline(l)}</p>`).join('');
+  const all = [];
+  const blocks = issues.map((x, i) => {
+    const self = (x.self || []).map((t) => String(t).trim()).filter(Boolean);
+    const offers = (x.offers || []).filter((o) => o && o.name);
+    offers.forEach((o) => all.push(o));
+    return `<div class="rp-issue"><div class="kicker" style="text-align:left">${String(i + 1).padStart(2, '0')}</div>
+      <h3>${inline(x.title || '')}</h3>${x.why ? `<p class="why">${inline(x.why)}</p>` : ''}
+      ${self.length ? `<div class="rp-box"><div class="lbl">${esc(L.self)}</div><ul>${self.map((t) => `<li>${inline(t)}</li>`).join('')}</ul></div>` : ''}
+      ${offers.length ? `<div class="rp-box rp-we"><div class="lbl">${esc(L.we)}</div>${offers.map((o) =>
+        `<div class="rp-offer"><div><span class="nm">${inline(o.name)}</span>${o.detail ? `<span class="dt">${inline(o.detail)}</span>` : ''}</div><div class="pr">${money(o.price)}</div></div>`).join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+  const priced = all.filter((o) => Number(o.price) > 0);
+  const total = priced.reduce((a, o) => a + Number(o.price), 0);
+  const summary = priced.length > 1
+    ? `<div class="rp-sum"><h3 style="font-family:Abhaya;color:${RED};font-size:20pt;margin:0 0 2mm">${esc(L.sum)}</h3><table>${priced.map((o) =>
+      `<tr><td>${inline(o.name)}</td><td>${money(o.price)}</td></tr>`).join('')}<tr class="tot"><td>${esc(L.total)}</td><td>${money(total)}</td></tr></table></div>`
+    : '';
+  return `<section class="pg rp">${intro ? `<div class="rp-intro">${intro}</div>${DIVIDER}` : ''}${blocks}${summary}</section>`;
 }
 
 /** Read each named destination's page number out of a Chromium PDF. */
@@ -435,8 +499,7 @@ async function renderReportPdf(model, brand) {
       return page.pdf({ printBackground: true, preferCSSPageSize: true, timeout: 120000 });
     };
     const first = await render({});
-    const pageOf = await destinationPages(first);
-    const pdf = await render(pageOf);
+    const pdf = model.remedy ? first : await render(await destinationPages(first));
 
     const { PDFDocument } = require('pdf-lib');
     const doc = await PDFDocument.load(pdf);

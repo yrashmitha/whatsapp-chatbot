@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import RemedyPlanPanel from './RemedyPlanPanel';
 import { useQueryClient } from '@tanstack/react-query';
 import Drawer from '../ui/Drawer';
 import { useToast } from '../ui/Toast';
@@ -283,6 +284,9 @@ export default function HoroscopeEditorDrawer({ order, clientId, open, onClose }
         <div style={{ display: 'flex', borderBottom: '2px solid #e2e8f0', flexShrink: 0, paddingLeft: 8 }}>
           <p style={outerTabCls(outerTab === 'edit')}    onClick={() => setOuterTab('edit')}>✏ Edit Sections</p>
           <p style={outerTabCls(outerTab === 'preview')} onClick={() => setOuterTab('preview')}>👁 Preview Word File</p>
+          {Object.keys(savedSections).length > 0 && (
+            <p style={outerTabCls(outerTab === 'remedy')} onClick={() => setOuterTab('remedy')}>🪷 Remedy Plan</p>
+          )}
         </div>
 
         {/* ── Edit tab ── */}
@@ -408,6 +412,9 @@ export default function HoroscopeEditorDrawer({ order, clientId, open, onClose }
             <div ref={previewRef} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 8, minHeight: 400, overflow: 'auto' }} />
           </div>
         )}
+
+        {/* ── Remedy plan tab ── */}
+        {outerTab === 'remedy' && <RemedyPlanPanel order={order} clientId={clientId} />}
 
         <DeliveryPanel order={order} clientId={clientId} open={open} kind="horoscope" />
 

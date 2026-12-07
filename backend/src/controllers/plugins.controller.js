@@ -344,7 +344,7 @@ async function getPluginConfig(req, res) {
         name: 'Horoscope Reading', system_prompt: '', quantum_system_prompt: '', aura_system_prompt: '',
         horoscope_sections: [], quantum_sections: [], section_guides: {}, special_note: '',
         fixed_instructions: '', vip_section_label: '', remedies_section_label: '',
-        special_questions_title: '', quantum_report_title: '', porondam_report_title: '', remedy_plan_teaser: '',
+        special_questions_title: '', quantum_report_title: '', porondam_report_title: '', remedy_plan_teaser: '', remedy_catalogue: '', remedy_plan_title: '', remedy_plan_closing: '',
         api_key: '', wa_message_prompt: '', ai_fill_prompt: DEFAULT_AI_FILL_PROMPT, quantum_enabled: true,
         // Editorial fields start empty. Seeding them from a built-in default
         // would put whichever client wrote that text into every other client's
@@ -406,7 +406,7 @@ async function updatePluginConfig(req, res) {
   }
   const { pluginId } = req.params;
   const { name, prompt, prompt2, api_key, system_prompt, quantum_system_prompt, aura_system_prompt, horoscope_sections, quantum_sections, section_guides, special_note, wa_message_prompt, ai_fill_prompt, greeting, tts_voice, stt_language, verification_prompt, extraction_prompt, expected_account, expected_bank, expected_names, page1_body, page2_body, page4_body, ritual_prompt, guardian_angel_prompt, quantum_enabled, pixel_id, ad_account_id, audience_id, marriage_system_prompt, marriage_sections, marriage_special_note, marriage_wa_prompt, match_system_prompt, match_sections, match_special_note, match_ai_fill_prompt,
-    fixed_instructions, vip_section_label, remedies_section_label, special_questions_title, remedy_plan_teaser, quantum_report_title, porondam_report_title, porondam_special_note, marriage_report_title, marriage_fixed_instructions, marriage_questions_title, marriage_question_instructions, marriage_ai_fill_prompt, match_report_title, match_questions_title, match_fixed_instructions, match_question_instructions, page1_heading, page2_heading, page4_heading } = req.body;
+    fixed_instructions, vip_section_label, remedies_section_label, special_questions_title, remedy_plan_teaser, remedy_catalogue, remedy_plan_title, remedy_plan_closing, quantum_report_title, porondam_report_title, porondam_special_note, marriage_report_title, marriage_fixed_instructions, marriage_questions_title, marriage_question_instructions, marriage_ai_fill_prompt, match_report_title, match_questions_title, match_fixed_instructions, match_question_instructions, page1_heading, page2_heading, page4_heading } = req.body;
   try {
     const existing = await db.getPluginConfig(clientId, pluginId);
     const update = { ...existing };
@@ -454,6 +454,9 @@ async function updatePluginConfig(req, res) {
     if (remedies_section_label !== undefined) update.remedies_section_label = remedies_section_label;
     if (special_questions_title !== undefined) update.special_questions_title = special_questions_title;
     if (remedy_plan_teaser !== undefined) update.remedy_plan_teaser = remedy_plan_teaser;
+    if (remedy_catalogue !== undefined) update.remedy_catalogue = remedy_catalogue;
+    if (remedy_plan_title !== undefined) update.remedy_plan_title = remedy_plan_title;
+    if (remedy_plan_closing !== undefined) update.remedy_plan_closing = remedy_plan_closing;
     if (quantum_report_title !== undefined) update.quantum_report_title = quantum_report_title;
     if (porondam_report_title !== undefined) update.porondam_report_title = porondam_report_title;
     if (porondam_special_note !== undefined) update.porondam_special_note = porondam_special_note;

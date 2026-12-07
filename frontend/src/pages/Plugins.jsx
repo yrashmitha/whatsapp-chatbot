@@ -25,6 +25,8 @@ const HOROSCOPE_EXTRAS = [
     hint: 'Must exactly match one of your section labels \u2014 it marks where the remedies half of the document begins.' },
   { key: 'special_questions_title', group: 'horoscope', label: 'Special Questions Heading', rows: 2,
     hint: 'Heading above the customer\u2019s own questions. Use {year} for the current year.' },
+  { key: 'remedy_plan_teaser', group: 'horoscope', label: 'Remedy Plan Box (last page)', rows: 8,
+    hint: 'Optional box at the end of the horoscope PDF. Line 1 is the heading. Lines starting "- **Heading** text" become side-by-side cards. A line starting "> " is the highlighted contact line; lines after it print small. Leave blank for no box.' },
   { key: 'quantum_report_title', group: 'quantum', label: 'Quantum Report Title', rows: 2,
     hint: 'Cover title of the quantum / aura report.' },
   { key: 'porondam_report_title', group: 'porondam', label: 'Porondam Report Title', rows: 2,

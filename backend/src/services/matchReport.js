@@ -299,7 +299,7 @@ async function generateMatchReading(clientId, orderId) {
 /**
  * Build the match-making Word document.
  */
-async function buildMatchDoc({ hd, sections, specialNote, sectionOrder, specialAnswers, brand, reportTitle, questionsTitle }) {
+async function buildMatchDoc({ hd, sections, specialNote, sectionOrder, specialAnswers, brand, reportTitle, questionsTitle, asModel = false }) {
   // Order by plugin config if provided; saved data may predate a reorder.
   let ordered = Array.isArray(sections) ? sections.map(s => ({ ...s })) : [];
   if (Array.isArray(sectionOrder) && sectionOrder.length > 0) {
@@ -323,6 +323,7 @@ async function buildMatchDoc({ hd, sections, specialNote, sectionOrder, specialA
     specialAnswers,
     specialQuestionsTitle: questionsTitle || '',
     subtitleLines: [personLine(boy), '⚭', personLine(girl)].filter(Boolean),
+    asModel,
   });
 }
 

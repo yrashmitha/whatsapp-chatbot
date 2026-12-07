@@ -13,6 +13,7 @@ const { generateHoroscope, buildHoroscopeDoc, buildQuantumDoc, regenerateHorosco
 const { calculateVedicChart } = require('../services/vedicChart');
 const { getFreeAstroKey, getGeminiKey, getGenAI, MissingClientKeyError } = require('../services/clientKeys');
 const { getBrand, DEFAULT_BRAND } = require('../services/branding');
+const { renderReportPdf, htmlEngineEnabled } = require('../services/reportPdf');
 const { analyzeAura, generateQuantumReading, generateQuantumSections } = require('../services/quantumCode');
 const {
   generateMarriageReading, generateMarriageSectionText, generateMarriageWaMessage,
@@ -343,7 +344,7 @@ async function getPluginConfig(req, res) {
         name: 'Horoscope Reading', system_prompt: '', quantum_system_prompt: '', aura_system_prompt: '',
         horoscope_sections: [], quantum_sections: [], section_guides: {}, special_note: '',
         fixed_instructions: '', vip_section_label: '', remedies_section_label: '',
-        special_questions_title: '', quantum_report_title: '', porondam_report_title: '',
+        special_questions_title: '', quantum_report_title: '', porondam_report_title: '', remedy_plan_teaser: '',
         api_key: '', wa_message_prompt: '', ai_fill_prompt: DEFAULT_AI_FILL_PROMPT, quantum_enabled: true,
         // Editorial fields start empty. Seeding them from a built-in default
         // would put whichever client wrote that text into every other client's
@@ -405,7 +406,7 @@ async function updatePluginConfig(req, res) {
   }
   const { pluginId } = req.params;
   const { name, prompt, prompt2, api_key, system_prompt, quantum_system_prompt, aura_system_prompt, horoscope_sections, quantum_sections, section_guides, special_note, wa_message_prompt, ai_fill_prompt, greeting, tts_voice, stt_language, verification_prompt, extraction_prompt, expected_account, expected_bank, expected_names, page1_body, page2_body, page4_body, ritual_prompt, guardian_angel_prompt, quantum_enabled, pixel_id, ad_account_id, audience_id, marriage_system_prompt, marriage_sections, marriage_special_note, marriage_wa_prompt, match_system_prompt, match_sections, match_special_note, match_ai_fill_prompt,
-    fixed_instructions, vip_section_label, remedies_section_label, special_questions_title, quantum_report_title, porondam_report_title, porondam_special_note, marriage_report_title, marriage_fixed_instructions, marriage_questions_title, marriage_question_instructions, marriage_ai_fill_prompt, match_report_title, match_questions_title, match_fixed_instructions, match_question_instructions, page1_heading, page2_heading, page4_heading } = req.body;
+    fixed_instructions, vip_section_label, remedies_section_label, special_questions_title, remedy_plan_teaser, quantum_report_title, porondam_report_title, porondam_special_note, marriage_report_title, marriage_fixed_instructions, marriage_questions_title, marriage_question_instructions, marriage_ai_fill_prompt, match_report_title, match_questions_title, match_fixed_instructions, match_question_instructions, page1_heading, page2_heading, page4_heading } = req.body;
   try {
     const existing = await db.getPluginConfig(clientId, pluginId);
     const update = { ...existing };
@@ -452,6 +453,7 @@ async function updatePluginConfig(req, res) {
     if (vip_section_label !== undefined) update.vip_section_label = vip_section_label;
     if (remedies_section_label !== undefined) update.remedies_section_label = remedies_section_label;
     if (special_questions_title !== undefined) update.special_questions_title = special_questions_title;
+    if (remedy_plan_teaser !== undefined) update.remedy_plan_teaser = remedy_plan_teaser;
     if (quantum_report_title !== undefined) update.quantum_report_title = quantum_report_title;
     if (porondam_report_title !== undefined) update.porondam_report_title = porondam_report_title;
     if (porondam_special_note !== undefined) update.porondam_special_note = porondam_special_note;
@@ -854,8 +856,8 @@ async function downloadHoroscopePdf(req, res) {
 
     const clientId = resolveClientId(req);
     const config = clientId ? await db.getPluginConfig(clientId, 'horoscope_reading') : {};
-
-    const docxBuffer = await buildHoroscopeDoc({
+    const brand = await getBrand(clientId);
+    const docArgs = {
       customerName:   customerNameFrom(cf),
       sections:       hd.sections,
       specialAnswers: hd.special_answers  || [],
@@ -863,10 +865,32 @@ async function downloadHoroscopePdf(req, res) {
       birthDate:      cf.birth_date || '',
       birthTime:      cf.birth_time || '',
       sectionOrder:   config.horoscope_sections || [],
-      brand:          await getBrand(clientId),
+      brand,
       remediesLabel:  config.remedies_section_label || '',
       specialQuestionsTitle: config.special_questions_title || '',
-    });
+      teaser:         config.remedy_plan_teaser || '',
+    };
+
+    const phone  = (r.rows[0].phone_number || orderId).replace(/\D/g, '');
+    const rawBirth = hd.birth_overrides?.birth_date || cf.birth_date || '';
+    const parsed = parseSinhalaDate(rawBirth);
+    const birthday = parsed
+      ? `${parsed.year}${String(parsed.month).padStart(2,'0')}${String(parsed.day).padStart(2,'0')}`
+      : rawBirth.replace(/[^0-9]/g, '').slice(0, 8) || 'birthday';
+    const filename = `${phone}-${birthday}.pdf`;
+
+    if (htmlEngineEnabled()) {
+      try {
+        const buffer = await renderReportPdf(await buildHoroscopeDoc({ ...docArgs, asModel: true }), brand);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        return res.send(buffer);
+      } catch (err) {
+        console.error(`[REPORT-PDF] HTML engine failed for ${orderId}, using LibreOffice:`, err.message);
+      }
+    }
+
+    const docxBuffer = await buildHoroscopeDoc(docArgs);
 
     const uid  = `${orderId}-${Date.now()}`;
     const tmpHome = path.join(os.tmpdir(), `lo-home-${uid}`);
@@ -892,7 +916,6 @@ async function downloadHoroscopePdf(req, res) {
     const { PDFDocument } = require('pdf-lib');
     const rawPdf = fs.readFileSync(tmpPdf);
     const pdfDoc = await PDFDocument.load(rawPdf);
-    const brand = await getBrand(clientId);
     pdfDoc.setTitle(brand.pdf.title || '');
     pdfDoc.setAuthor(brand.pdf.author || '');
     pdfDoc.setCreator(brand.pdf.producer || '');
@@ -903,15 +926,6 @@ async function downloadHoroscopePdf(req, res) {
     fs.rm(tmpHome, { recursive: true, force: true }, () => {});
     fs.unlink(tmpDocx, () => {});
     fs.unlink(tmpPdf, () => {});
-
-    const phone  = (r.rows[0].phone_number || orderId).replace(/\D/g, '');
-    const last4  = phone.slice(-4) || '0000';
-    const rawBirth = hd.birth_overrides?.birth_date || cf.birth_date || '';
-    const parsed = parseSinhalaDate(rawBirth);
-    const birthday = parsed
-      ? `${parsed.year}${String(parsed.month).padStart(2,'0')}${String(parsed.day).padStart(2,'0')}`
-      : rawBirth.replace(/[^0-9]/g, '').slice(0, 8) || 'birthday';
-    const filename = `${phone}-${birthday}.pdf`;
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -2050,6 +2064,33 @@ async function docxBufferToPdf(docxBuffer, uid, meta = {}) {
   return buffer;
 }
 
+/**
+ * PDF for a cover + sections report. Tries the HTML engine and falls back to
+ * Word + LibreOffice if it fails, so a Chromium problem never blocks delivery.
+ *
+ * @param {(asModel: boolean) => Promise<{buffer: *, order: Object}>} buildFor
+ *   returns the report model (asModel) or the .docx buffer, plus the order
+ * @param {string} uidPrefix
+ * @param {Object} brand
+ * @returns {Promise<{pdf: Buffer, order: Object}>}
+ */
+async function sectionsReportPdf(buildFor, uidPrefix, brand) {
+  if (htmlEngineEnabled()) {
+    try {
+      const { buffer: model, order } = await buildFor(true);
+      return { pdf: await renderReportPdf(model, brand), order };
+    } catch (err) {
+      if (err.status) throw err;   // not found / not generated: same answer either way
+      console.error(`[REPORT-PDF] HTML engine failed for ${uidPrefix}, using LibreOffice:`, err.message);
+    }
+  }
+  const { buffer, order } = await buildFor(false);
+  const pdf = await docxBufferToPdf(buffer, `${uidPrefix}-${Date.now()}`, {
+    title: order.reportTitle, subject: order.reportTitle, brand,
+  });
+  return { pdf, order };
+}
+
 /** Load an order's horoscope_data + custom_fields, or null if the order doesn't exist. */
 async function loadOrderReport(orderId) {
   const r = await db.pgQuery(
@@ -2288,7 +2329,7 @@ async function saveMarriageQuestions(req, res) {
 }
 
 /** Build the marriage .docx buffer for an order, or throw a 404-ish error. */
-async function marriageDocxFor(orderId, clientId) {
+async function marriageDocxFor(orderId, clientId, asModel = false) {
   const order = await loadOrderReport(orderId);
   if (!order) { const e = new Error('Order not found'); e.status = 404; throw e; }
   const data = order.hd.marriage_sections_data;
@@ -2309,6 +2350,7 @@ async function marriageDocxFor(orderId, clientId) {
     sectionOrder:   sections,
     specialAnswers: order.hd.marriage_special_answers || [],
     brand:          await getBrand(clientId),
+    asModel,
   });
   return { buffer, order: { ...order, reportTitle } };
 }
@@ -2342,12 +2384,9 @@ async function downloadMarriageDocx(req, res) {
 async function downloadMarriagePdf(req, res) {
   const { orderId } = req.params;
   try {
-    const { buffer: docxBuffer, order } = await marriageDocxFor(orderId, resolveClientId(req));
-    const pdf = await docxBufferToPdf(docxBuffer, `marriage-${orderId}-${Date.now()}`, {
-      title:   order.reportTitle,
-      subject: order.reportTitle,
-      brand:   await getBrand(resolveClientId(req)),
-    });
+    const clientId = resolveClientId(req);
+    const { pdf, order } = await sectionsReportPdf(
+      (asModel) => marriageDocxFor(orderId, clientId, asModel), `marriage-${orderId}`, await getBrand(clientId));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${marriageFilenameStem(order, orderId)}.pdf"`);
     res.send(pdf);
@@ -2653,7 +2692,7 @@ async function aiPrepareSectionReport(req, res) {
 }
 
 /** Build a section report's .docx buffer for an order, or throw a 404-ish error. */
-async function sectionReportDocxFor(kind, orderId, clientId) {
+async function sectionReportDocxFor(kind, orderId, clientId, asModel = false) {
   const order = await loadOrderReport(orderId);
   if (!order) { const e = new Error('Order not found'); e.status = 404; throw e; }
   const data = order.hd[sectionReport.hdKey(kind, 'sections_data')];
@@ -2674,6 +2713,7 @@ async function sectionReportDocxFor(kind, orderId, clientId) {
     sectionOrder:   cfg.sections,
     specialAnswers: order.hd[sectionReport.hdKey(kind, 'special_answers')] || [],
     brand:          await getBrand(clientId),
+    asModel,
   });
   return { buffer, order: { ...order, reportTitle: cfg.reportTitle } };
 }
@@ -2706,12 +2746,8 @@ async function downloadSectionReportPdf(req, res) {
   const { orderId } = req.params;
   try {
     const clientId = resolveClientId(req);
-    const { buffer: docxBuffer, order } = await sectionReportDocxFor(kind, orderId, clientId);
-    const pdf = await docxBufferToPdf(docxBuffer, `${kind}-${orderId}-${Date.now()}`, {
-      title:   order.reportTitle,
-      subject: order.reportTitle,
-      brand:   await getBrand(clientId),
-    });
+    const { pdf, order } = await sectionsReportPdf(
+      (asModel) => sectionReportDocxFor(kind, orderId, clientId, asModel), `${kind}-${orderId}`, await getBrand(clientId));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${sectionReportFilenameStem(kind, order, orderId)}.pdf"`);
     res.send(pdf);
@@ -3038,7 +3074,7 @@ async function updateMatchSections(req, res) {
 }
 
 /** Build the match .docx buffer for an order, or throw a 404-ish error. */
-async function matchDocxFor(orderId, clientId) {
+async function matchDocxFor(orderId, clientId, asModel = false) {
   const order = await loadOrderReport(orderId);
   if (!order) { const e = new Error('Order not found'); e.status = 404; throw e; }
   const data = order.hd.match_sections_data;
@@ -3057,6 +3093,7 @@ async function matchDocxFor(orderId, clientId) {
     sectionOrder:   sections,
     specialAnswers: order.hd.match_special_answers || [],
     brand:          await getBrand(clientId),
+    asModel,
   });
   return { buffer, order: { ...order, reportTitle } };
 }
@@ -3091,12 +3128,9 @@ async function downloadMatchDocx(req, res) {
 async function downloadMatchPdf(req, res) {
   const { orderId } = req.params;
   try {
-    const { buffer: docxBuffer, order } = await matchDocxFor(orderId, resolveClientId(req));
-    const pdf = await docxBufferToPdf(docxBuffer, `match-${orderId}-${Date.now()}`, {
-      title:   order.reportTitle,
-      subject: order.reportTitle,
-      brand:   await getBrand(resolveClientId(req)),
-    });
+    const clientId = resolveClientId(req);
+    const { pdf, order } = await sectionsReportPdf(
+      (asModel) => matchDocxFor(orderId, clientId, asModel), `match-${orderId}`, await getBrand(clientId));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${matchFilenameStem(order, orderId)}.pdf"`);
     res.send(pdf);

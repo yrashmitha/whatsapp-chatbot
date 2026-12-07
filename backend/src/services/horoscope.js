@@ -287,7 +287,102 @@ async function publishProgress(orderId, key, done, total, phase) {
   }
 }
 
-async function buildHoroscopeDoc({ customerName, sections, specialAnswers, specialNote, birthDate, birthTime, sectionOrder, brand = DEFAULT_BRAND, remediesLabel = '', specialQuestionsTitle = '' }) {
+// ─── Report models for the HTML → PDF engine (services/reportPdf) ────────────
+
+const SINHALA_MONTH_NAMES = Object.fromEntries(Object.entries(SINHALA_MONTHS).map(([k, v]) => [v, k]));
+
+/**
+ * The cover's birth line, e.g. "උපන් දිනය 1965 ජූලි 09  ·  උපන් වේලාව ප.ව. 8.30".
+ * Values it cannot read are printed as they were entered.
+ */
+function coverBirthLine(birthDate, birthTime) {
+  const parts = [];
+  if (birthDate) {
+    const d = parseSinhalaDate(birthDate);
+    parts.push(`උපන් දිනය ${d ? `${d.year} ${SINHALA_MONTH_NAMES[d.month] || d.month} ${String(d.day).padStart(2, '0')}` : birthDate}`);
+  }
+  if (birthTime) {
+    const t = parseSinhalaTime(birthTime);
+    const hh = t ? (t.hour % 12 || 12) : null;
+    parts.push(`උපන් වේලාව ${t ? `${t.hour < 12 ? 'පෙ.ව.' : 'ප.ව.'} ${hh}.${String(t.minute).padStart(2, '0')}` : birthTime}`);
+  }
+  return parts.join('  ·  ');
+}
+
+/**
+ * A special note as a page: a short first line is its heading, the rest its text.
+ *
+ * @param {string} note
+ * @returns {Object|null}
+ */
+function notePage(note) {
+  const lines = String(note || '').replace(/\r/g, '').split('\n');
+  while (lines.length && !lines[0].trim()) lines.shift();
+  if (!lines.length) return null;
+  const first = lines[0].trim();
+  const isHeading = first.length <= 70 && !/[.!?:]$/.test(first) && lines.slice(1).some((l) => l.trim());
+  // Paragraphs in a note are single lines, so a blank line is just spacing.
+  const content = (isHeading ? lines.slice(1) : lines).join('\n');
+  return { kind: 'note', title: isHeading ? first.replace(/^#+\s*/, '').replace(/\*/g, '') : '', content };
+}
+
+/** Section keys in the order the client configured, then any others. */
+function orderedSectionKeys(sections, sectionOrder) {
+  const allKeys = Object.keys(sections || {});
+  if (!Array.isArray(sectionOrder) || sectionOrder.length === 0) return allKeys;
+  const configLabels = sectionOrder.map((s) => s.label || s);
+  const keySet = new Set(allKeys);
+  const sorted = configLabels.filter((l) => keySet.has(l));
+  const inConfig = new Set(configLabels);
+  allKeys.filter((k) => !inConfig.has(k)).forEach((k) => sorted.push(k));
+  return sorted;
+}
+
+/** The horoscope report as a model for reportPdf. Same order as buildHoroscopeDoc. */
+function horoscopeModel({ customerName, sections, specialAnswers, specialNote, birthDate, birthTime, sectionOrder, remediesLabel = '', specialQuestionsTitle = '', teaser = '' }) {
+  const keys = orderedSectionKeys(sections, sectionOrder);
+  const splitIdx = remediesLabel ? keys.indexOf(remediesLabel) : -1;
+  const before = splitIdx === -1 ? keys : keys.slice(0, splitIdx);
+  const from = splitIdx === -1 ? [] : keys.slice(splitIdx);
+  const page = (k, cards) => ({ kind: 'section', title: k, content: sections[k] || '', cards });
+  const pages = before.map((k) => page(k, false));
+  if (Array.isArray(specialAnswers) && specialAnswers.length) {
+    pages.push({ kind: 'qa', title: renderYear(specialQuestionsTitle), items: specialAnswers });
+  }
+  from.forEach((k, i) => pages.push(page(k, i === 0)));
+  const note = notePage(specialNote);
+  if (note) pages.push(note);
+  return {
+    cover: { name: customerName || '', lines: [coverBirthLine(birthDate, birthTime)] },
+    pages,
+    teaser,
+    meta: {},
+  };
+}
+
+/** A cover + sections report (marriage, match, section reports) as a model. */
+function sectionsModel({ customerName, reportTitle, sections, specialNote, birthDate, birthTime, subtitleLines, specialAnswers, specialQuestionsTitle }) {
+  const pages = (sections || [])
+    .filter((sec) => sec && sec.content)
+    .map((sec) => ({ kind: 'section', title: sec.label || '', content: sec.content }));
+  if (Array.isArray(specialAnswers) && specialAnswers.some((q) => q && q.answer)) {
+    pages.push({ kind: 'qa', title: specialQuestionsTitle || '', items: specialAnswers });
+  }
+  const note = notePage(specialNote);
+  if (note) pages.push(note);
+  const lines = Array.isArray(subtitleLines) && subtitleLines.length
+    ? subtitleLines.filter(Boolean)
+    : [coverBirthLine(birthDate, birthTime)];
+  return {
+    cover: { title: reportTitle || '', name: customerName || '', lines },
+    pages,
+    meta: { title: reportTitle || '', subject: reportTitle || '' },
+  };
+}
+
+async function buildHoroscopeDoc({ customerName, sections, specialAnswers, specialNote, birthDate, birthTime, sectionOrder, brand = DEFAULT_BRAND, remediesLabel = '', specialQuestionsTitle = '', teaser = '', asModel = false }) {
+  // asModel: return the content for the HTML engine instead of a Word file.
+  if (asModel) return horoscopeModel({ customerName, sections, specialAnswers, specialNote, birthDate, birthTime, sectionOrder, remediesLabel, specialQuestionsTitle, teaser });
   ensureDocx();
   const children = [];
 
@@ -484,7 +579,14 @@ async function buildSectionsDoc({
   // unaffected.
   extraBlocks = null,
   brand = DEFAULT_BRAND,
+  // Return the content for the HTML engine instead of a Word file. Chart
+  // tables (extraBlocks) are Word objects, so those reports stay on Word.
+  asModel = false,
 }) {
+  if (asModel) {
+    if (Array.isArray(extraBlocks) && extraBlocks.length) throw new Error('extraBlocks are not supported by the HTML engine');
+    return sectionsModel({ customerName, reportTitle, sections, specialNote, birthDate, birthTime, subtitleLines, specialAnswers, specialQuestionsTitle });
+  }
   ensureDocx();
   const children = [];
 
@@ -1314,6 +1416,7 @@ module.exports = {
   buildHoroscopeDoc,
   buildQuantumDoc,
   buildSectionsDoc,
+  coverBirthLine,
   regenerateHoroscopeSection,
   generateWaMessage,
   parseSinhalaDate,

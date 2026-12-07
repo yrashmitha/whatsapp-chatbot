@@ -1,7 +1,9 @@
 [phases.setup]
 # ffmpeg converts recorded audio to Ogg/Opus, the only thing WhatsApp shows
 # as a real voice note rather than a file attachment.
-nixPkgs = ["nodejs_22", "libreoffice", "fontconfig", "ffmpeg"]
+# chromium renders report PDFs from HTML (services/reportPdf); libreoffice
+# stays as the fallback and for the reports still built as Word files.
+nixPkgs = ["nodejs_22", "libreoffice", "fontconfig", "ffmpeg", "chromium"]
 
 [phases.install]
 cmds = ["npm install", "npm install --prefix frontend"]

@@ -59,4 +59,25 @@ function formatChatLog(messages, minLen = 12, opts = {}) {
     .join('\n');
 }
 
-module.exports = { formatChatLog };
+/**
+ * The chat transcript for an order, led by what the customer wrote on the
+ * website's order form. A website order keeps that text on the order
+ * (custom_fields.customer_message, also sent as notes), not in WhatsApp, so a
+ * transcript from messages alone misses the question the customer paid to ask,
+ * and is empty when they never messaged at all.
+ *
+ * @param {Array} messages - rows from getMessagesByPhone
+ * @param {object} order - the orders row (custom_fields parsed or not, notes)
+ * @returns {string}
+ */
+function orderChatLog(messages, order) {
+  let cf = order?.custom_fields || {};
+  if (typeof cf === 'string') { try { cf = JSON.parse(cf || '{}'); } catch { cf = {}; } }
+  const asked = String(cf.customer_message || order?.notes || '').trim();
+  const chat = formatChatLog(messages);
+  if (!asked) return chat;
+  const form = `[Customer, on the website order form]: ${asked}`;
+  return chat ? `${form}\n${chat}` : form;
+}
+
+module.exports = { formatChatLog, orderChatLog };

@@ -22,7 +22,7 @@ const { calculateVedicChart } = require('../services/vedicChart');
 const { parseSinhalaDate, parseSinhalaTime } = require('../services/horoscope');
 const { extractFromBuffer } = require('../services/mediaExtractor');
 const { analyzePaymentDocument } = require('../services/imageAnalysis');
-const { formatChatLog } = require('../utils/chatLog');
+const { formatChatLog, orderChatLog } = require('../utils/chatLog');
 const { prepareVideo, WA_VIDEO_BYTES } = require('../services/mediaPrep');
 const { uploadOutboundMedia } = require('../config/multer');
 
@@ -322,7 +322,7 @@ async function prepareTarotBrief(clientId, order, { newOnly = false } = {}) {
   const messages = await db.getMessagesByPhone(order.phone_number, clientId);
   // Fold in transcribed voice notes / read slips so the brief is not built
   // from a chat full of "[Voice message]" placeholders.
-  const chatLog = formatChatLog(messages);
+  const chatLog = orderChatLog(messages, order);
 
   const prompt = AI_FILL_TAROT_PROMPT
     .replace('{{customer_name}}', cf.customer_name || cf.b || cf.name || '')

@@ -314,7 +314,11 @@ h2{font-family:Abhaya;font-weight:700;color:${RED};font-size:24pt;line-height:1.
 .offer{background:${RED};color:#fff6e2;border-radius:1.5mm;padding:2.6mm 4mm;margin:2mm 0 3mm !important;text-align:left !important;break-inside:avoid}
 .offer .lt{background-image:${svgUrl(lotus('#f3d58a', '#fff6e2'))};margin-right:2mm}
 .qa{margin:0 0 6mm}
-.qa .q{font-family:Abhaya;font-weight:700;color:${RED};font-size:14pt;line-height:1.4;margin:0 0 2mm;break-after:avoid}
+.qa{break-before:auto}
+.qa+.qa{margin-top:8mm}
+.qa .q{background:${PAPER};border:.8pt solid ${GOLD};border-left:3pt solid ${RED};border-radius:1.5mm;padding:3mm 4.5mm;margin:0 0 4mm;break-inside:avoid;break-after:avoid}
+.qa .q small{display:block;font-family:Noto;font-weight:700;color:${GOLD};font-size:9pt;letter-spacing:1px}
+.qa .q span{font-family:Abhaya;font-weight:700;color:${INK};font-size:14.5pt;line-height:1.45}
 /* contents */
 .toc ol{list-style:none;padding:0;margin:4mm 4mm 0}
 .toc li{display:flex;align-items:baseline;gap:3mm;padding:1.6mm 0;border-bottom:.4pt dotted #cdb68a}
@@ -360,7 +364,7 @@ function buildHtml(model, brand, pageOf) {
     if (p.title) rows.push({ id, num, title: p.title });
     let body;
     if (p.kind === 'qa') {
-      body = p.items.filter((q) => q && q.answer).map((q, k) => `<div class="qa"><div class="q">${k + 1}. ${inline(q.question || '')}</div>${bodyHtml(q.answer, false)}</div>`).join('');
+      body = p.items.filter((q) => q && q.answer).map((q, k) => `<div class="qa"><div class="q"><small>ගැටලුව ${k + 1}</small><span>${inline(q.question || '')}</span></div>${bodyHtml(q.answer, false)}</div>`).join('');
     } else {
       body = bodyHtml(p.content, !!p.cards);
     }

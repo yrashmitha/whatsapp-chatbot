@@ -1,4 +1,5 @@
 'use strict';
+const { stripLeadingTitle } = require('../utils/sectionTitle');
 
 /**
  * @module services/matchReport
@@ -159,7 +160,7 @@ async function generateMatchSectionText({ clientId, coupleContext, systemPrompt,
   const { text, usage } = await sendRequiredMeta(activeChat, prompt, label);
   if (meter) meter.add(usage);
   console.log(`[MATCH] ── RESPONSE: "${label}" tokens in=${usage?.promptTokenCount ?? '?'} out=${usage?.candidatesTokenCount ?? '?'} chars=${text.length}`);
-  return text;
+  return stripLeadingTitle(text);
 }
 
 /**

@@ -1,4 +1,5 @@
 'use strict';
+const { stripLeadingTitle } = require('../utils/sectionTitle');
 
 /**
  * @module services/sectionReport
@@ -124,7 +125,7 @@ async function generateSectionText({ kind, clientId, chartData, systemPrompt, la
   const { text, usage } = await sendRequiredMeta(activeChat, prompt, label);
   if (meter) meter.add(usage);
   console.log(`[${tag}] response: "${label}" chars=${text.length}`);
-  return text;
+  return stripLeadingTitle(text);
 }
 
 function parseJson(v) {

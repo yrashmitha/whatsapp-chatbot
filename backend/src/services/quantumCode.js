@@ -1,4 +1,5 @@
 'use strict';
+const { stripLeadingTitle } = require('../utils/sectionTitle');
 
 /**
  * @module services/quantumCode
@@ -494,7 +495,7 @@ async function generateQuantumSections(quantumData, auraAnalysis, sections, apiK
       '',
       `දැන් ඔබ විශ්ලේෂණය කළ යුත්තේ "${label}" යන අංශය පිළිබඳව පමණි.`,
       guide ? `\n**ඇතුළත් කළ යුතු කරුණු:** ${guide}` : '',
-      '\nසම්පූර්ණයෙන්ම සිංහල භාෂාවෙන්, ගලාගෙන යන ශෛලියෙන්, ### ශීර්ෂකයන් සහිතව ලියන්න.',
+      '\nසම්පූර්ණයෙන්ම සිංහල භාෂාවෙන්, ගලාගෙන යන ශෛලියෙන් ලියන්න. ආරම්භයේ මාතෘකාවක් දාන්න එපා. උපමාතෘකා අවශ්‍ය නම් පමණක් ### ලෙස යොදන්න.',
     ].join('\n');
 
     console.log(`\n[QS] ── REQUEST: "${label}" ${'─'.repeat(Math.max(0, 52 - label.length))}`);
@@ -504,7 +505,7 @@ async function generateQuantumSections(quantumData, auraAnalysis, sections, apiK
     const result  = await model.generateContent(userPrompt);
     const usage   = result.response.usageMetadata;
     if (meter) meter.add(usage);
-    const content = result.response.text().trim();
+    const content = stripLeadingTitle(result.response.text().trim());
     console.log(`[QS] ── RESPONSE: "${label}" ${'─'.repeat(Math.max(0, 51 - label.length))}`);
     console.log(content);
     console.log(`[QS] tokens in=${usage?.promptTokenCount ?? '?'}  out=${usage?.candidatesTokenCount ?? '?'}  chars=${content.length}`);

@@ -1,4 +1,5 @@
 'use strict';
+const { stripLeadingTitle } = require('../utils/sectionTitle');
 
 /**
  * @module services/horoscope
@@ -1085,7 +1086,8 @@ async function generateHoroscope(clientId, orderId, birthOverrides, lat, lng, bi
       console.log(`\n[HORO-CHAT] ── REQUEST: "${sec}" ${'─'.repeat(Math.max(0, 50 - sec.length))}`);
       console.log('[HORO-CHAT] userPrompt:\n' + sectionPrompt);
       console.log('[HORO-CHAT] ──────────────────────────────────────────────────────');
-      const { text: sectionText, usage } = await sendRequiredMeta(chat, sectionPrompt, sec);
+      const { text: rawSection, usage } = await sendRequiredMeta(chat, sectionPrompt, sec);
+      const sectionText = stripLeadingTitle(rawSection);
       meter.add(usage);
       await publishProgress(orderId, 'progress', ++doneSteps, totalSteps, sec);
       console.log(`[HORO-CHAT] ── RESPONSE: "${sec}" ${'─'.repeat(Math.max(0, 49 - sec.length))}`);
@@ -1304,7 +1306,7 @@ async function regenerateHoroscopeSection({ clientId, orderId = null, chartData,
   meter.add(usage);
   console.log(`[REGEN-SECTION] chars=${text.length}`);
   await recordOrderGenCost(orderId, 'section', meter, { section: sectionKey });
-  return text;
+  return stripLeadingTitle(text);
 }
 
 module.exports = {

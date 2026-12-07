@@ -1,4 +1,5 @@
 'use strict';
+const { stripLeadingTitle } = require('../utils/sectionTitle');
 
 /**
  * @module services/marriage
@@ -116,7 +117,7 @@ async function generateMarriageSectionText({ clientId, chartData, systemPrompt, 
   const { text, usage } = await sendRequiredMeta(activeChat, prompt, label);
   if (meter) meter.add(usage);
   console.log(`[MARRIAGE] ── RESPONSE: "${label}" chars=${text.length}`);
-  return text;
+  return stripLeadingTitle(text);
 }
 
 /**

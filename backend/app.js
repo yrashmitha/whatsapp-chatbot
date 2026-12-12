@@ -34,6 +34,10 @@ app.set('trust proxy', 1);
 // ── Security headers ──────────────────────────────────────────────────────────
 app.use(helmet({ contentSecurityPolicy: false }));
 
+// Read-only SQL MCP endpoint for Claude (only when MCP_SECRET is set). Mounted before
+// the request logger below so the secret in the URL never reaches the logs.
+require('./src/mcp/readonlySql').mountReadonlySqlMcp(app);
+
 // ── Body parsers ──────────────────────────────────────────────────────────────
 // Preserve raw body for Meta webhook signature verification
 app.use('/webhook', express.raw({ type: 'application/json' }), (req, _res, next) => {

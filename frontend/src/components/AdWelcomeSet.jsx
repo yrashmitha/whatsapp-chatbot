@@ -23,6 +23,9 @@ export default function AdWelcomeSet({ adId, clientId, toast, ruleSaved }) {
   });
   const [steps, setSteps] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteError, setPasteError] = useState('');
   // Copy the saved list into the form once, when it arrives.
   useEffect(() => { if (data && steps === null) setSteps(data.map(s => ({ ...s }))); }, [data, steps]);
   if (isLoading || steps === null) return <p className="text-xs text-slate-400">Loading the message set…</p>;
@@ -44,6 +47,34 @@ export default function AdWelcomeSet({ adId, clientId, toast, ruleSaved }) {
     } finally { setBusy(false); }
   };
   const field = 'w-full text-sm border border-slate-200 rounded-lg px-3 py-2 outline-none focus:border-violet-400 bg-white';
+
+  // "Paste a whole set": messages separated by a line holding only ---, an
+  // image written as [image: <media title>] on its first line with the caption
+  // below it. Only the line breaks around each --- are removed; the text of
+  // each message is kept exactly as pasted.
+  const applyPaste = () => {
+    setPasteError('');
+    const chunks = pasteText.replace(/\r\n/g, '\n').split(/\n[ \t]*---[ \t]*\n/)
+      .map(c => c.replace(/^\n+|\n+$/g, ''))
+      .filter(c => c.trim());
+    if (!chunks.length) { setPasteError('Nothing to add. Separate messages with a line that is only ---'); return; }
+    const out = [];
+    for (const [i, c] of chunks.entries()) {
+      const m = /^\[image:\s*([^\]]+)\]\n?/i.exec(c);
+      if (m) {
+        const title = m[1].trim().toLowerCase();
+        const item = media.find(x => String(x.title || '').trim().toLowerCase() === title);
+        if (!item) { setPasteError(`Message ${i + 1}: no image called "${m[1].trim()}" in your media library. Upload it there first, with that exact title.`); return; }
+        out.push({ kind: 'image', media_id: item.id, caption: c.slice(m[0].length) });
+      } else {
+        out.push({ kind: 'text', message: c });
+      }
+    }
+    setSteps(out);
+    setPasteOpen(false);
+    setPasteText('');
+    toast.success(`${out.length} messages filled in. Check them, then press Save message set.`);
+  };
 
   return (
     <div className="flex flex-col gap-2 border-t border-slate-200 pt-3">
@@ -88,12 +119,29 @@ export default function AdWelcomeSet({ adId, clientId, toast, ruleSaved }) {
           className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 cursor-pointer">+ Text message</button>
         <button type="button" onClick={() => setSteps(l => [...l, { kind: 'image', media_id: null, caption: '' }])}
           className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 cursor-pointer">+ Image</button>
+        <button type="button" onClick={() => setPasteOpen(v => !v)}
+          className="text-xs px-3 py-1.5 rounded-lg border border-violet-200 bg-violet-50 text-violet-700 cursor-pointer">Paste a whole set</button>
         <button type="button" onClick={save} disabled={busy || !ruleSaved}
           title={ruleSaved ? '' : 'Save this ad\'s mode first'}
           className="ml-auto text-xs px-3 py-1.5 rounded-lg border-0 bg-violet-600 text-white cursor-pointer disabled:opacity-50">
           {busy ? 'Saving…' : 'Save message set'}
         </button>
       </div>
+      {pasteOpen && (
+        <div className="rounded-lg border border-violet-200 bg-white p-2 flex flex-col gap-1.5">
+          <div className="text-xs text-slate-500">
+            Paste the whole set. Put a line with only <b>---</b> between messages. For an image, start that message with
+            <b> [image: title]</b> (its title in the media library) and put the caption on the next lines.
+            This replaces the messages above until you save.
+          </div>
+          <textarea className={field} rows={8} value={pasteText} onChange={e => setPasteText(e.target.value)} />
+          {pasteError && <div className="text-xs text-red-600">{pasteError}</div>}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setPasteOpen(false)} className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 cursor-pointer">Cancel</button>
+            <button type="button" onClick={applyPaste} className="text-xs px-3 py-1.5 rounded-lg border-0 bg-violet-600 text-white cursor-pointer">Fill in the messages</button>
+          </div>
+        </div>
+      )}
       {!ruleSaved && <div className="text-xs text-amber-600">Save this ad's mode above first; the set runs only for an ad with a rule.</div>}
     </div>
   );

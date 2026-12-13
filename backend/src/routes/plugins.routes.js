@@ -186,6 +186,11 @@ router.get('/ads/seen',                                 jwtAuth, requirePermissi
 router.get('/ads/rules',                                jwtAuth, requirePermission('settings.keys'), listAdRules);
 router.put('/ads/rules/:adId',                          jwtAuth, requirePermission('settings.keys'), setAdRule);
 router.delete('/ads/rules/:adId',                       jwtAuth, requirePermission('settings.keys'), removeAdRule);
+// A set of welcome messages (text and images) for one ad, and per-ad counts
+const adWelcome = require('../controllers/adWelcome.controller');
+router.get('/ads/rules/:adId/steps',                    jwtAuth, requirePermission('settings.keys'), adWelcome.getSteps);
+router.put('/ads/rules/:adId/steps',                    jwtAuth, requirePermission('settings.keys'), adWelcome.saveSteps);
+router.get('/ads/welcome-stats',                        jwtAuth, requirePermission('settings.keys'), adWelcome.getStats);
 router.post('/ads/sync',                                jwtAuth, requirePermission('settings.keys'), syncAds);
 
 module.exports = router;

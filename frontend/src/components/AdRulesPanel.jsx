@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { useToast } from './ui/Toast';
+import AdWelcomeSet from './AdWelcomeSet';
 
 /**
  * Which ads the bot must stay off of.
@@ -18,7 +19,7 @@ const MODES = [
   { value: 'off_immediately', label: 'Bot off completely', hint: 'No automatic reply at all, even the welcome message below is the only thing ever sent.' },
 ];
 
-function AdRow({ ad, rule, clientId, qc, toast }) {
+function AdRow({ ad, rule, clientId, qc, toast, setStats }) {
   const [open, setOpen] = useState(false);
   const [welcome, setWelcome] = useState(rule?.welcome_message || '');
   const [mode, setMode] = useState(rule?.off_mode || 'off_after_reply');
@@ -59,6 +60,12 @@ function AdRow({ ad, rule, clientId, qc, toast }) {
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium text-slate-800 truncate">{title}</div>
           {ad.campaign_name && <div className="text-xs text-slate-400 truncate">{ad.campaign_name}</div>}
+          {(setStats?.customers > 0 || setStats?.failed > 0) && (
+            <div className="text-xs text-violet-600 truncate" title="Welcome message set: customers it went to · replied · got an order · paid">
+              Set: {setStats.customers} · {setStats.replied} replied · {setStats.ordered} ordered · {setStats.paid} paid
+              {(setStats.incomplete > 0 || setStats.failed > 0) && <span className="text-red-500"> · {setStats.incomplete + setStats.failed} not fully sent</span>}
+            </div>
+          )}
         </div>
         {!ad.clicks && (
           <span className="text-xs text-slate-400 shrink-0" title="Listed from Meta. Nobody has started a chat from this ad yet.">No clicks yet</span>
@@ -117,6 +124,8 @@ function AdRow({ ad, rule, clientId, qc, toast }) {
               {save.isPending ? 'Saving…' : 'Save'}
             </button>
           </div>
+
+          <AdWelcomeSet adId={ad.ad_id} clientId={clientId} toast={toast} ruleSaved={configured} />
         </div>
       )}
     </div>
@@ -138,6 +147,14 @@ export default function AdRulesPanel({ clientId }) {
     queryKey: ['ad-rules', clientId],
     queryFn: () => api.get('/plugins/ads/rules', { params }).then(r => r.data.rules),
     enabled: !!clientId,
+  });
+
+  // Per ad: how the welcome message set did. Counts only.
+  const { data: welcomeStats = {} } = useQuery({
+    queryKey: ['ad-welcome-stats', clientId],
+    queryFn: () => api.get('/plugins/ads/welcome-stats', { params }).then(r => r.data.stats || {}),
+    enabled: !!clientId,
+    retry: false,
   });
 
   const sync = useMutation({
@@ -191,7 +208,7 @@ export default function AdRulesPanel({ clientId }) {
         </p>
       )}
       {ads.map(ad => (
-        <AdRow key={ad.ad_id} ad={ad} rule={ruleByAd.get(ad.ad_id)} clientId={clientId} qc={qc} toast={toast} />
+        <AdRow key={ad.ad_id} ad={ad} rule={ruleByAd.get(ad.ad_id)} clientId={clientId} qc={qc} toast={toast} setStats={welcomeStats[ad.ad_id]} />
       ))}
     </div>
   );

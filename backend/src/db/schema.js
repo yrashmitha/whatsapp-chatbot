@@ -360,6 +360,39 @@ async function init() {
     try {
       await pool.query(`ALTER TABLE auto_rules ADD COLUMN IF NOT EXISTS once_per_customer BOOLEAN NOT NULL DEFAULT FALSE`);
     } catch (e) { console.warn('[SCHEMA] once_per_customer not added:', e.message); }
+    // A set of welcome messages (text and images) for selected ads, sent to a
+    // brand-new customer in place of the ad's single welcome message, and one
+    // log row per customer it went to (the unique key is what makes it once
+    // per customer). An ad with no steps behaves exactly as before.
+    try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS ad_welcome_steps (
+          id          SERIAL PRIMARY KEY,
+          client_id   TEXT NOT NULL,
+          ad_id       TEXT NOT NULL,
+          step_no     INT  NOT NULL,
+          kind        TEXT NOT NULL CHECK (kind IN ('text', 'image')),
+          message     TEXT,
+          media_id    INT,
+          caption     TEXT,
+          updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (client_id, ad_id, step_no)
+        );
+        CREATE TABLE IF NOT EXISTS ad_welcome_log (
+          id           BIGSERIAL PRIMARY KEY,
+          client_id    TEXT NOT NULL,
+          ad_id        TEXT NOT NULL,
+          phone_number TEXT NOT NULL,
+          steps_total  INT  NOT NULL,
+          steps_sent   INT  NOT NULL DEFAULT 0,
+          status       TEXT NOT NULL,
+          error        TEXT,
+          created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (client_id, phone_number)
+        );
+        CREATE INDEX IF NOT EXISTS idx_ad_welcome_log_ad ON ad_welcome_log (client_id, ad_id);
+      `);
+    } catch (e) { console.warn('[SCHEMA] ad welcome set tables not created:', e.message); }
 
     // An operator flags a chat with a day the customer named ("Monday",
     // "heta"). Unlike scheduled_follow_ups this never sends on its own and is

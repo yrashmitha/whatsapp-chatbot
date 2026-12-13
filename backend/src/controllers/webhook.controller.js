@@ -263,8 +263,23 @@ async function applyAdRule(client, phone, adId, log) {
     const rule = await db.getAdRule(client.id, adId);
     if (!rule) return { welcomeSent: null };
 
-    const welcome = (rule.welcome_message || '').trim();
-    if (welcome) {
+    // A set of welcome messages for this ad, if it has one and this is a
+    // brand-new customer: it replaces the single welcome below. Any failure
+    // before the first message falls back to the single welcome.
+    let set = null;
+    try {
+      set = await require('../services/adWelcomeSet').sendIfApplicable(client, phone, adId, { log });
+    } catch (e) {
+      log.warn('[AD-SET] could not send the welcome set, using the single welcome:', e.message);
+    }
+    if (set) {
+      db.noteAdWelcome(client.id, phone, set.firstWamid);
+      chatSessions.delete(`${client.id}:${phone}`);
+      welcomeSent = set.text || '[welcome set]';
+    }
+
+    const welcome = set ? welcomeSent : (rule.welcome_message || '').trim();
+    if (welcome && !set) {
       // sendBotReply splits on [[MSG_BREAK]], so a welcome can go out as several
       // bubbles. The stored row keeps the markers, same as every other bot reply.
       const wamids = await sendBotReply(phone, welcome, client);
@@ -1355,4 +1370,5 @@ function receiveWebhook(req, res) {
   })();
 }
 
-module.exports = { verifyWebhook, receiveWebhook };
+// _applyAdRule is exported for tests only.
+module.exports = { verifyWebhook, receiveWebhook, _applyAdRule: applyAdRule };

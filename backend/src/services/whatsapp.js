@@ -594,8 +594,13 @@ async function sendWhatsAppAudio(to, audioUrl, client, opts = {}) {
       // A file WhatsApp cannot play is not sent by link either: the customer
       // would get the same broken voice note.
       if (upErr.notSendable) throw upErr;
-      console.warn(`[WA-AUDIO] upload failed, falling back to link:`, upErr.message);
-      audio = { link: audioUrl };
+      // No fallback to sending a link: WhatsApp accepts that request and then
+      // fails the delivery with 131053, which hid the real reason the upload
+      // was refused. Stop here and say why, so the operator sees it.
+      let why = upErr.message;
+      try { const j = JSON.parse(upErr.message); why = j?.error?.error_user_msg || j?.error?.message || why; } catch { /* not JSON */ }
+      console.warn(`[WA-AUDIO] upload refused by WhatsApp:`, upErr.message);
+      throw Object.assign(new Error(`WhatsApp refused the voice note upload: ${why}`), { notSendable: true });
     }
     const resp = await axios.post(
       `https://graph.facebook.com/v18.0/${waPhoneId(client)}/messages`,

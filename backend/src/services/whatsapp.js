@@ -607,11 +607,24 @@ async function sendWhatsAppAudio(to, audioUrl, client, opts = {}) {
       console.warn(`[WA-AUDIO] upload refused by WhatsApp:`, upErr.message);
       throw Object.assign(new Error(`WhatsApp refused the voice note upload: ${why}`), { notSendable: true });
     }
-    const resp = await axios.post(
+    const post = () => axios.post(
       `https://graph.facebook.com/v18.0/${waPhoneId(client)}/messages`,
       { messaging_product: 'whatsapp', to, type: 'audio', audio },
       { headers: { Authorization: `Bearer ${waToken(client)}`, 'Content-Type': 'application/json' } }
     );
+    let resp;
+    try {
+      resp = await post();
+    } catch (sendErr) {
+      // WhatsApp marks a passing outage as transient ("(#2) Service temporarily
+      // unavailable"). Try once more after a moment; the media is already
+      // uploaded, so this is the same voice note, not a second one.
+      const e = sendErr?.response?.data?.error;
+      if (!(e?.is_transient || e?.code === 2)) throw sendErr;
+      console.warn(`[WA-AUDIO] temporary WhatsApp error (${e?.message}), trying once more`);
+      await new Promise(r => setTimeout(r, 3000));
+      resp = await post();
+    }
     console.log(`[WA-AUDIO] Sent successfully to ${to}`);
     return resp.data?.messages?.[0]?.id || null;
   } catch (err) {

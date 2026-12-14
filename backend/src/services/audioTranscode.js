@@ -148,13 +148,24 @@ function ambientExpr(kind) {
  * @returns {{ pre: string[], filter: string[], map: string[] }} pre goes right after the input,
  *   filter and map go before the encoder options
  */
+/**
+ * Rebuild the recording's timing from zero, filling any gap with silence.
+ *
+ * A browser recording starts at a small offset and can jump in its timestamps.
+ * Copied into the Ogg, that offset lands in the first page's sample count, and
+ * from mid November 2026 WhatsApp rejects such voice notes at delivery:
+ * 131053 "Media file scrutiny for the file failed with mediaEngineStatus: 0".
+ * Every voice note is retimed, with or without voice settings.
+ */
+const RETIME = 'aresample=async=1:first_pts=0';
+
 function fxArgs(fx) {
-  const chain = voiceChain(fx);
+  const chain = [RETIME, ...voiceChain(fx)];
   if (fx.ambient === 'none') {
-    return { pre: [], filter: chain.length ? ['-af', chain.join(',')] : [], map: ['-map', '0:a:0?'] };
+    return { pre: [], filter: ['-af', chain.join(',')], map: ['-map', '0:a:0?'] };
   }
   const gain = ((fx.ambientLevel / 100) * 1.5).toFixed(3);
-  const graph = `[0:a:0]${chain.length ? chain.join(',') : 'anull'}[v];[1:a]volume=${gain}[b];`
+  const graph = `[0:a:0]${chain.join(',')}[v];[1:a]volume=${gain}[b];`
     + '[v][b]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[out]';
   return {
     pre: ['-f', 'lavfi', '-i', `aevalsrc='${ambientExpr(fx.ambient)}':s=48000:d=300`],
@@ -211,11 +222,10 @@ function transcodeToOggOpus(inputPath, opts = {}) {
   const dir = path.dirname(inputPath);
   const base = path.basename(inputPath, path.extname(inputPath));
   const isOgg = path.extname(inputPath).toLowerCase() === '.ogg';
-  // A processed file is a new file even when the source is already .ogg.
-  const outputPath = path.join(dir, active && isOgg ? `${base}-fx.ogg` : `${base}.ogg`);
+  // An .ogg source is converted too (to retime it), so it needs its own name.
+  const outputPath = path.join(dir, isOgg ? `${base}-${active ? 'fx' : 'wa'}.ogg` : `${base}.ogg`);
 
   return new Promise((resolve, reject) => {
-    if (isOgg && !active) return resolve(inputPath);
     execFile(
       'ffmpeg',
       // 32k mono 48kHz opus, voice-tuned. Take only the first audio stream and

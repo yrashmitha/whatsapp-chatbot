@@ -349,11 +349,16 @@ function receiveWebhook(req, res) {
         for (const st of value.statuses) {
           try {
             const e = st.errors?.[0];
+            // The title alone ("Media upload error") does not say what was
+            // wrong; WhatsApp puts the reason in error_data.details. Keep both.
+            const details = e?.error_data?.details;
+            const why = [e?.title || e?.message, details && details !== (e?.title || e?.message) ? details : null]
+              .filter(Boolean).join(': ');
             const matched = await db.updateMessageStatus(st.id, st.status, {
-              code: e?.code, message: e?.title || e?.message,
+              code: e?.code, message: why || undefined,
             });
             if (st.status === 'failed') {
-              console.warn(`[WA-STATUS] FAILED to ${st.recipient_id}: ${e?.code || '?'} ${e?.title || e?.message || 'unknown'} (wamid=${st.id})`);
+              console.warn(`[WA-STATUS] FAILED to ${st.recipient_id}: ${e?.code || '?'} ${why || 'unknown'} (wamid=${st.id})`);
             } else if (matched) {
               console.log(`[WA-STATUS] ${st.status} — ${st.recipient_id}`);
             }

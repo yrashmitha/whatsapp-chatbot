@@ -468,10 +468,15 @@ async function sendTypingIndicator(to, client) {
  * @throws if Meta rejects the upload
  */
 async function uploadAudioToMeta(buffer, mime, filename, client) {
+  // WhatsApp lists Ogg voice notes as "audio/ogg; codecs=opus". From early
+  // December 2026 notes uploaded as plain "audio/ogg" were accepted and then
+  // failed at delivery with 131053 (they had been delivered until mid
+  // November), so an Ogg is declared with its codec.
+  const declared = mime === 'audio/ogg' ? 'audio/ogg; codecs=opus' : mime;
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
-  form.append('type', mime);
-  form.append('file', new Blob([buffer], { type: mime }), filename);
+  form.append('type', declared);
+  form.append('file', new Blob([buffer], { type: declared }), filename);
   const res  = await fetch(`https://graph.facebook.com/v18.0/${waPhoneId(client)}/media`,
     { method: 'POST', headers: { Authorization: `Bearer ${waToken(client)}` }, body: form });
   const data = await res.json();

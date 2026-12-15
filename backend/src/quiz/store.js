@@ -1,0 +1,191 @@
+/**
+ * @module quiz/store
+ * @description Storage for Ritual quiz links and each customer's progress.
+ * PostgreSQL only, like the rest of the CRM screens.
+ */
+
+'use strict';
+
+const crypto = require('crypto');
+const { pool, IS_PG } = require('../db/connection');
+const { STEPS, describe } = require('./definition');
+
+const DISCOUNT_HOURS = 2;
+const STALE_MINUTES = 10;
+const PAID = ['payment_received', 'paid', 'delivered', 'done', 'complete'];
+
+let ready;
+/** Create the table on first use, so no start-up order has to change. */
+function ensureTable() {
+  if (!IS_PG) return Promise.reject(new Error('Quiz needs PostgreSQL'));
+  if (!ready) {
+    ready = pool.query(`
+      CREATE TABLE IF NOT EXISTS quiz_sessions (
+        token               TEXT PRIMARY KEY,
+        client_id           TEXT NOT NULL,
+        phone_number        TEXT NOT NULL REFERENCES customers(phone_number) ON DELETE CASCADE,
+        sent_at             TIMESTAMPTZ,
+        opened_at           TIMESTAMPTZ,
+        last_seen_at        TIMESTAMPTZ,
+        left_at             TIMESTAMPTZ,
+        completed_at        TIMESTAMPTZ,
+        claimed_at          TIMESTAMPTZ,
+        claimed_choice      TEXT,
+        discount_expires_at TIMESTAMPTZ,
+        step                TEXT NOT NULL DEFAULT 'start',
+        step_no             INT  NOT NULL DEFAULT 0,
+        total               INT  NOT NULL DEFAULT 0,
+        answers             JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (client_id, phone_number)
+      );
+    `).catch(e => { ready = null; throw e; });
+  }
+  return ready;
+}
+
+/** One link per customer: sending again reuses it, so they resume. */
+async function getOrCreate(clientId, phone) {
+  await ensureTable();
+  const token = crypto.randomBytes(9).toString('base64url');
+  const r = await pool.query(
+    `INSERT INTO quiz_sessions (token, client_id, phone_number) VALUES ($1,$2,$3)
+     ON CONFLICT (client_id, phone_number) DO UPDATE SET client_id = EXCLUDED.client_id
+     RETURNING *`,
+    [token, clientId, phone]
+  );
+  return r.rows[0];
+}
+
+async function markSent(token) {
+  await pool.query('UPDATE quiz_sessions SET sent_at = NOW() WHERE token=$1', [token]);
+}
+
+async function byToken(token) {
+  await ensureTable();
+  const r = await pool.query('SELECT * FROM quiz_sessions WHERE token=$1', [token]);
+  return r.rows[0] || null;
+}
+
+const SINGLE_KEYS = ['q1', 'q6', 'q7', 'q8', 'rules', 'q9'];
+const MULTI_KEYS = ['q2', 'q3', 'deep'];
+const isIndex = n => Number.isInteger(n) && n >= 0 && n < 20;
+
+/** Keep only known answer keys and sane values from the public page. */
+function cleanAnswers(a) {
+  const out = {};
+  if (!a || typeof a !== 'object') return out;
+  for (const k of SINGLE_KEYS) if (isIndex(a[k])) out[k] = a[k];
+  for (const k of MULTI_KEYS) if (Array.isArray(a[k])) out[k] = [...new Set(a[k].filter(isIndex))];
+  if (typeof a.day === 'string') out.day = a.day.slice(0, 300);
+  return out;
+}
+
+const count = n => (Number.isInteger(n) && n >= 0 && n <= 30 ? n : 0);
+
+/** Apply one event sent by the quiz page. Returns the updated row or null. */
+async function applyEvent(token, ev) {
+  const row = await byToken(token);
+  if (!row) return null;
+  const { type } = ev || {};
+  if (!['open', 'step', 'leave', 'claim'].includes(type)) return row;
+
+  const sets = ['last_seen_at = NOW()'];
+  const vals = [token];
+  const add = (sql, v) => { vals.push(v); sets.push(sql.replace('?', `$${vals.length}`)); };
+
+  // The 2 hour clock starts the first time the person opens it and never resets.
+  sets.push('opened_at = COALESCE(opened_at, NOW())');
+  sets.push(`discount_expires_at = COALESCE(discount_expires_at, NOW() + INTERVAL '${DISCOUNT_HOURS} hours')`);
+
+  if (Object.prototype.hasOwnProperty.call(STEPS, ev.step)) {
+    add('step = ?', ev.step);
+    add('step_no = ?', count(ev.stepNo));
+    add('total = ?', count(ev.total));
+    if (ev.step === 'end') sets.push('completed_at = COALESCE(completed_at, NOW())');
+  }
+  if (ev.answers) add('answers = ?::jsonb', JSON.stringify(cleanAnswers(ev.answers)));
+
+  sets.push(type === 'leave' ? 'left_at = NOW()' : 'left_at = NULL');
+
+  if (type === 'claim' && ['service', 'refund'].includes(ev.choice)) {
+    add('claimed_choice = ?', ev.choice);
+    sets.push('claimed_at = NOW()');
+  }
+
+  const r = await pool.query(`UPDATE quiz_sessions SET ${sets.join(', ')} WHERE token=$1 RETURNING *`, vals);
+  return r.rows[0];
+}
+
+/** sent | link | opened | stopped | left | completed */
+function statusOf(s, now = Date.now()) {
+  if (s.completed_at) return 'completed';
+  if (!s.opened_at) return s.sent_at ? 'sent' : 'link';
+  if (s.left_at) return 'left';
+  if (now - new Date(s.last_seen_at).getTime() > STALE_MINUTES * 60_000) return 'stopped';
+  return 'opened';
+}
+
+async function paidPhones(rows) {
+  if (!rows.length) return new Set();
+  const r = await pool.query(
+    `SELECT DISTINCT q.token FROM quiz_sessions q
+       JOIN orders o ON o.phone_number = q.phone_number AND o.client_id = q.client_id
+      WHERE q.token = ANY($1) AND o.status = ANY($2)
+        AND o.created_at >= COALESCE(q.sent_at, q.created_at)`,
+    [rows.map(x => x.token), PAID]
+  );
+  return new Set(r.rows.map(x => x.token));
+}
+
+/** Light rows for the tags in the chat list. */
+async function listForClient(clientId) {
+  await ensureTable();
+  const r = await pool.query('SELECT * FROM quiz_sessions WHERE client_id=$1', [clientId]);
+  return r.rows.map(s => ({
+    phone: s.phone_number, status: statusOf(s), step_no: s.step_no, total: s.total, claimed: s.claimed_choice,
+  }));
+}
+
+/** Everything for one customer's side panel. */
+async function detail(clientId, phone) {
+  await ensureTable();
+  const r = await pool.query('SELECT * FROM quiz_sessions WHERE client_id=$1 AND phone_number=$2', [clientId, phone]);
+  const s = r.rows[0];
+  if (!s) return null;
+  const paid = await paidPhones([s]);
+  return {
+    token: s.token, status: statusOf(s), step: s.step, step_name: STEPS[s.step], step_no: s.step_no, total: s.total,
+    sent_at: s.sent_at, opened_at: s.opened_at, last_seen_at: s.last_seen_at, completed_at: s.completed_at,
+    claimed_at: s.claimed_at, claimed_choice: s.claimed_choice, discount_expires_at: s.discount_expires_at,
+    answers: describe(s.answers), paid: paid.has(s.token),
+  };
+}
+
+/** Totals and the screen people stop at, for links sent in the last N days. */
+async function summary(clientId, days) {
+  await ensureTable();
+  const r = await pool.query(
+    `SELECT * FROM quiz_sessions
+      WHERE client_id=$1 AND sent_at >= NOW() - ($2::int * INTERVAL '1 day')`,
+    [clientId, days]
+  );
+  const rows = r.rows;
+  const paid = await paidPhones(rows);
+  const dropOff = Object.keys(STEPS).filter(k => k !== 'end').map(step => ({
+    step, name: STEPS[step],
+    count: rows.filter(s => s.opened_at && !s.completed_at && s.step === step).length,
+  }));
+  return {
+    days,
+    sent: rows.length,
+    opened: rows.filter(s => s.opened_at).length,
+    completed: rows.filter(s => s.completed_at).length,
+    pressed: rows.filter(s => s.claimed_at).length,
+    pressed_refund: rows.filter(s => s.claimed_choice === 'refund').length,
+    paid: paid.size,
+    drop_off: dropOff,
+  };
+}
+
+module.exports = { getOrCreate, markSent, byToken, applyEvent, listForClient, detail, summary, statusOf };

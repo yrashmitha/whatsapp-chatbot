@@ -6,6 +6,8 @@ import MessageInput from './MessageInput';
 import AstroChartModal from './AstroChartModal';
 import TarotModal from './TarotModal';
 import CreateOrderDrawer from './CreateOrderDrawer';
+import QuizPanel from '../quiz/QuizPanel';
+import { useQuizEnabled } from '../quiz/useQuiz';
 import Spinner from '../ui/Spinner';
 import Button from '../ui/Button';
 import { useToast } from '../ui/Toast';
@@ -19,6 +21,9 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
   const [tarotModalOpen, setTarotModalOpen]   = useState(false);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
   const [messagePrefill, setMessagePrefill] = useState('');
+  const [quizOpen, setQuizOpen] = useState(false);
+  const quizEnabled = useQuizEnabled();
+  useEffect(() => { setQuizOpen(false); }, [phone]);
   const toast = useToast();
   const qc = useQueryClient();
   const topRef = useRef();
@@ -241,6 +246,14 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
                 🔮 Tarot
               </button>
             )}
+            {quizEnabled && (
+              <button
+                onClick={() => setQuizOpen(true)}
+                className="text-xs px-2.5 py-1 rounded-full font-medium transition-colors bg-sky-100 text-sky-700 hover:bg-sky-200"
+              >
+                Quiz
+              </button>
+            )}
             <button
               onClick={() => setCreateOrderOpen(true)}
               className="text-xs px-2.5 py-1 rounded-full font-medium transition-colors bg-indigo-100 text-indigo-700 hover:bg-indigo-200"
@@ -290,6 +303,14 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
               🔮 Tarot
             </button>
           )}
+          {quizEnabled && (
+            <button
+              onClick={() => setQuizOpen(true)}
+              className="shrink-0 text-xs px-2.5 py-1 rounded-full font-medium transition-colors bg-sky-100 text-sky-700 hover:bg-sky-200"
+            >
+              Quiz
+            </button>
+          )}
           <button
             onClick={() => setCreateOrderOpen(true)}
             className="shrink-0 text-xs px-2.5 py-1 rounded-full font-medium transition-colors bg-indigo-100 text-indigo-700 hover:bg-indigo-200"
@@ -300,6 +321,10 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
           <Button variant="danger" size="sm" onClick={handleDeleteCustomer}>Delete</Button>
         </div>
       </div>
+
+      {quizEnabled && (
+        <QuizPanel key={phone} open={quizOpen} onClose={() => setQuizOpen(false)} phone={phone} name={name} />
+      )}
 
       {/* Orders panel */}
       {customerOrders.length > 0 && (

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
 import { timeAgo } from '../../lib/utils';
 import Spinner from '../ui/Spinner';
+import { useQuizEnabled, STATUS as QUIZ_STATUS, statusText } from '../quiz/useQuiz';
 
 const WINDOW_MS = 24 * 3600_000;
 
@@ -72,6 +73,15 @@ export default function CustomerList({ clientId, selectedPhone, onSelect }) {
 
   const customers = data?.customers || [];
 
+  const quizEnabled = useQuizEnabled();
+  const { data: quizData } = useQuery({
+    queryKey: ['quiz-sessions'],
+    queryFn: () => api.get('/quiz/sessions').then(r => r.data),
+    enabled: quizEnabled,
+    refetchInterval: 30_000,
+  });
+  const quizByPhone = new Map((quizData?.sessions || []).map(s => [s.phone, s]));
+
   return (
     <div className="flex flex-col h-full">
       {/* Search */}
@@ -103,6 +113,7 @@ export default function CustomerList({ clientId, selectedPhone, onSelect }) {
             const isSelected = selectedPhone === c.phone;
             const badge = windowBadge(c.last_message_at);
             const needsAttention = !!c.needs_attention;
+            const quiz = quizEnabled && quizByPhone.get(c.phone);
             return (
               <button
                 key={c.phone}
@@ -142,8 +153,14 @@ export default function CustomerList({ clientId, selectedPhone, onSelect }) {
                       {c.last_message && (
                         <div className="text-xs truncate mt-0.5" style={{ color: 'var(--text-2)' }}>{c.last_message}</div>
                       )}
-                      {(c.has_image || c.has_document || c.latest_order_status) && (
+                      {(c.has_image || c.has_document || c.latest_order_status || (quiz && quiz.status !== 'link')) && (
                         <div className="flex gap-1 mt-1 flex-wrap">
+                          {quiz && quiz.status !== 'link' && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.5 rounded font-medium"
+                              style={{ background: QUIZ_STATUS[quiz.status]?.bg, color: QUIZ_STATUS[quiz.status]?.color }}
+                            >{statusText(quiz)}</span>
+                          )}
                           {c.has_image && (
                             <span
                               className="text-[10px] px-1.5 py-0.5 rounded font-medium"

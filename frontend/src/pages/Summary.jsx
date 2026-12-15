@@ -3,6 +3,8 @@ import { useAuthStore, isSuperAdmin } from '../stores/auth';
 import Layout from '../components/Layout';
 import Spinner from '../components/ui/Spinner';
 import api from '../lib/api';
+import QuizSummary from '../components/quiz/QuizSummary';
+import { useQuizEnabled } from '../components/quiz/useQuiz';
 
 const ANIM = `
   @keyframes sv-dot1{0%,80%,100%{opacity:.15}20%,40%{opacity:1}}
@@ -171,6 +173,7 @@ const StatCard = ({ Icon, iconColor, label, value, sub, accent }) => (
 
 export default function Summary() {
   const { user, selectedClientId } = useAuthStore();
+  const quizEnabled = useQuizEnabled();
   const superAdmin = isSuperAdmin(user);
   const clientId = superAdmin ? (selectedClientId || null) : user?.clientId;
 
@@ -298,6 +301,7 @@ export default function Summary() {
               )}
             </div>
           )}
+          {quizEnabled && <div className="max-w-5xl mx-auto mt-4"><QuizSummary /></div>}
         </div>
       </div>
     </Layout>

@@ -29,6 +29,7 @@ const callsRoutes        = require('./calls.routes');
 const voiceClipsRoutes   = require('./voice_clips.routes');
 const { publicRouter: consultPublic, adminRouter: consultAdmin } = require('./consult.routes');
 const { publicRouter: leadsPublic, adminRouter: leadsAdmin }     = require('./leads.routes');
+const { publicRouter: quizPublic, adminRouter: quizAdmin } = require('../quiz/routes');
 const publicRoutes     = require('./public.routes');   // external FE channel (API-key), mounted at /public
 
 const jwtAuth = require('../middleware/jwtAuth');
@@ -81,6 +82,7 @@ function mountRoutes(app) {
   app.use('/chat',             chatRoutes);
   app.use('/webhook',          webhookLimiter, webhookRoutes);
   app.use('/api/catalog',      catalogRoutes);
+  app.use('/public/quiz',      quizPublic);   // before /public: has its own limiter
   app.use('/public',           publicRoutes);
   app.use('/consult',          consultPublic);
   app.use('/api/consult',      jwtAuth, consultAdmin);
@@ -105,6 +107,7 @@ function mountRoutes(app) {
   app.use('/api/quick-replies',  quickRepliesRoutes);
   app.use('/api/calls',          callsRoutes);
   app.use('/api/voice-clips',    voiceClipsRoutes);
+  app.use('/api/quiz',           quizAdmin);
 
   // Standalone endpoint: POST /api/upload-image (Cloudinary product image upload)
   app.post('/api/upload-image', jwtAuth, upload.single('image'), uploadImage);

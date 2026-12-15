@@ -141,6 +141,11 @@ adminRouter.put('/portal', requirePermission('chat.reply'), async (req, res) => 
   catch (e) { fail(res, e); }
 });
 
+adminRouter.put('/auto-nudge', requirePermission('chat.reply'), async (req, res) => {
+  try { await store.setAutoNudge(QUIZ_CLIENT, !!req.body?.on); res.json(await store.getPortal(QUIZ_CLIENT)); }
+  catch (e) { fail(res, e); }
+});
+
 // body: { phone, message, send }  send=false only creates the link to copy
 adminRouter.post('/send', requirePermission('chat.reply'), async (req, res) => {
   const { phone, message, send = true } = req.body || {};

@@ -30,6 +30,8 @@ function startScheduledFollowUpWorker() {
     // Not awaited, so a long run does not hold up the follow-ups below.
     require('../services/automations').tick().catch(e =>
       console.error('[AUTO] tick failed:', e.message));
+    // Quiz finishers who went quiet get one short message (can be turned off in the CRM).
+    require('../quiz/nudge').tick().catch(e => console.error('[QUIZ NUDGE] tick failed:', e.message));
     try {
       const { sent, cancelled } = await runDue();
       if (sent || cancelled) {

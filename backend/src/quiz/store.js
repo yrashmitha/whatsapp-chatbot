@@ -44,6 +44,8 @@ function ensureTable() {
         portal_from DATE,
         portal_to   DATE
       );
+      ALTER TABLE quiz_settings ADD COLUMN IF NOT EXISTS auto_nudge BOOLEAN NOT NULL DEFAULT TRUE;
+      ALTER TABLE quiz_sessions ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ;
       -- First Portal date; change it in the CRM. A cleared date stays cleared.
       INSERT INTO quiz_settings (client_id, portal_from, portal_to)
       VALUES ('pj', '2026-12-24', '2026-12-25') ON CONFLICT (client_id) DO NOTHING;
@@ -205,12 +207,12 @@ async function summary(clientId, days) {
 async function getPortal(clientId) {
   await ensureTable();
   const r = await pool.query(
-    `SELECT to_char(portal_from, 'YYYY-MM-DD') AS "from", to_char(portal_to, 'YYYY-MM-DD') AS "to",
+    `SELECT to_char(portal_from, 'YYYY-MM-DD') AS "from", to_char(portal_to, 'YYYY-MM-DD') AS "to", auto_nudge,
             COALESCE(portal_to, portal_from) < (NOW() AT TIME ZONE 'Asia/Colombo')::date AS past
        FROM quiz_settings WHERE client_id=$1`,
     [clientId]
   );
-  return r.rows[0] || { from: null, to: null, past: false };
+  return r.rows[0] || { from: null, to: null, past: false, auto_nudge: true };
 }
 
 async function setPortal(clientId, from, to) {
@@ -222,4 +224,45 @@ async function setPortal(clientId, from, to) {
   );
 }
 
-module.exports = { getPortal, setPortal, getOrCreate, markSent, byToken, applyEvent, listForClient, detail, summary, statusOf };
+async function setAutoNudge(clientId, on) {
+  await ensureTable();
+  await pool.query(
+    `INSERT INTO quiz_settings (client_id, auto_nudge) VALUES ($1,$2)
+     ON CONFLICT (client_id) DO UPDATE SET auto_nudge = EXCLUDED.auto_nudge`,
+    [clientId, !!on]
+  );
+}
+
+/**
+ * Finished the quiz 30 minutes to 3 hours ago, still no reply and no button, offer still open,
+ * not paid, nudge not sent yet. Their last message is inside WhatsApp's 24 hour window.
+ */
+async function dueNudges(clientId) {
+  await ensureTable();
+  const r = await pool.query(
+    `SELECT q.token, q.phone_number
+       FROM quiz_sessions q
+       JOIN customers c ON c.phone_number = q.phone_number AND c.client_id = q.client_id
+      WHERE q.client_id = $1 AND q.nudged_at IS NULL AND q.claimed_at IS NULL
+        AND q.completed_at BETWEEN NOW() - INTERVAL '3 hours' AND NOW() - INTERVAL '30 minutes'
+        AND q.discount_expires_at > NOW()
+        AND c.last_customer_message_at > NOW() - INTERVAL '23 hours'
+        AND c.last_customer_message_at < q.completed_at
+        AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.phone_number = q.phone_number AND o.client_id = q.client_id
+                         AND o.status = ANY($2) AND o.created_at >= COALESCE(q.sent_at, q.created_at))
+      LIMIT 20`,
+    [clientId, PAID]
+  );
+  return r.rows;
+}
+
+/** Claim the nudge before sending, so two server ticks can never both send it. */
+async function claimNudge(token) {
+  const r = await pool.query('UPDATE quiz_sessions SET nudged_at = NOW() WHERE token=$1 AND nudged_at IS NULL RETURNING token', [token]);
+  return r.rowCount === 1;
+}
+async function releaseNudge(token) {
+  await pool.query('UPDATE quiz_sessions SET nudged_at = NULL WHERE token=$1', [token]);
+}
+
+module.exports = { setAutoNudge, dueNudges, claimNudge, releaseNudge, getPortal, setPortal, getOrCreate, markSent, byToken, applyEvent, listForClient, detail, summary, statusOf };

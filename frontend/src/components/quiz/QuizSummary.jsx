@@ -34,6 +34,13 @@ function PortalDate() {
     }
   };
 
+  const toggleNudge = async () => {
+    try {
+      await api.put('/quiz/auto-nudge', { on: !data.auto_nudge });
+      await qc.invalidateQueries({ queryKey: ['quiz-portal'] });
+    } catch (e) { toast.error(e?.response?.data?.error || 'Could not change this'); }
+  };
+
   return (
     <div className="flex flex-wrap items-center gap-2 mb-3 text-xs" style={{ color: 'var(--text-3)' }}>
       <span>Next Portal date</span>
@@ -43,6 +50,10 @@ function PortalDate() {
       <input type="date" aria-label="Portal last day" value={to} style={dateInput} className="rounded-lg px-2 py-1"
         onChange={e => setEdit({ from, to: e.target.value })} />
       <Button size="sm" onClick={save} disabled={!edit}>Save</Button>
+      <label className="flex items-center gap-1.5 ml-auto cursor-pointer">
+        <input type="checkbox" checked={data.auto_nudge !== false} onChange={toggleNudge} />
+        Message people 30 min after they finish
+      </label>
       {data.past && !edit && <span style={{ color: '#f59e0b' }}>This date has passed, so the quiz shows no date.</span>}
     </div>
   );

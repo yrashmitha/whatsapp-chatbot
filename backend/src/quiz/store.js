@@ -8,7 +8,7 @@
 
 const crypto = require('crypto');
 const { pool, IS_PG } = require('../db/connection');
-const { STEPS, describe } = require('./definition');
+const { STEPS, VERSION, describe } = require('./definition');
 
 const DISCOUNT_HOURS = 2;
 const STALE_MINUTES = 10;
@@ -39,6 +39,14 @@ function ensureTable() {
         created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         UNIQUE (client_id, phone_number)
       );
+      CREATE TABLE IF NOT EXISTS quiz_settings (
+        client_id   TEXT PRIMARY KEY,
+        portal_from DATE,
+        portal_to   DATE
+      );
+      -- First Portal date; change it in the CRM. A cleared date stays cleared.
+      INSERT INTO quiz_settings (client_id, portal_from, portal_to)
+      VALUES ('pj', '2026-12-24', '2026-12-25') ON CONFLICT (client_id) DO NOTHING;
     `).catch(e => { ready = null; throw e; });
   }
   return ready;
@@ -67,8 +75,8 @@ async function byToken(token) {
   return r.rows[0] || null;
 }
 
-const SINGLE_KEYS = ['q1', 'q6', 'q7', 'q8', 'rules', 'wait'];
-const MULTI_KEYS = ['q2', 'q3', 'deep'];
+const SINGLE_KEYS = ['q1', 'q3', 'q4', 'q5', 'q6', 'pk'];
+const MULTI_KEYS = ['q2'];
 const isIndex = n => Number.isInteger(n) && n >= 0 && n < 20;
 
 /** Keep only known answer keys and sane values from the public page. */
@@ -77,7 +85,7 @@ function cleanAnswers(a) {
   if (!a || typeof a !== 'object') return out;
   for (const k of SINGLE_KEYS) if (isIndex(a[k])) out[k] = a[k];
   for (const k of MULTI_KEYS) if (Array.isArray(a[k])) out[k] = [...new Set(a[k].filter(isIndex))];
-  if (typeof a.day === 'string') out.day = a.day.slice(0, 300);
+  if (a.v === VERSION) out.v = VERSION;
   return out;
 }
 
@@ -94,15 +102,20 @@ async function applyEvent(token, ev) {
   const vals = [token];
   const add = (sql, v) => { vals.push(v); sets.push(sql.replace('?', `$${vals.length}`)); };
 
-  // The 2 hour clock starts the first time the person opens it and never resets.
   sets.push('opened_at = COALESCE(opened_at, NOW())');
-  sets.push(`discount_expires_at = COALESCE(discount_expires_at, NOW() + INTERVAL '${DISCOUNT_HOURS} hours')`);
+  // A link first used with an older question set starts again from clean.
+  const restart = row.answers?.v !== VERSION && ev.answers?.v === VERSION && ev.step !== 'end';
+  if (restart) sets.push('discount_expires_at = NULL', 'completed_at = NULL', 'claimed_choice = NULL', 'claimed_at = NULL');
 
   if (Object.prototype.hasOwnProperty.call(STEPS, ev.step)) {
     add('step = ?', ev.step);
     add('step_no = ?', count(ev.stepNo));
     add('total = ?', count(ev.total));
-    if (ev.step === 'end') sets.push('completed_at = COALESCE(completed_at, NOW())');
+    if (ev.step === 'end') {
+      // The 2 hour clock starts when they finish, and never resets.
+      sets.push('completed_at = COALESCE(completed_at, NOW())');
+      sets.push(`discount_expires_at = COALESCE(discount_expires_at, NOW() + INTERVAL '${DISCOUNT_HOURS} hours')`);
+    }
   }
   if (ev.answers) add('answers = ?::jsonb', JSON.stringify(cleanAnswers(ev.answers)));
 
@@ -188,4 +201,25 @@ async function summary(clientId, days) {
   };
 }
 
-module.exports = { getOrCreate, markSent, byToken, applyEvent, listForClient, detail, summary, statusOf };
+/** The next Portal date, set once in the CRM and shown in every quiz. */
+async function getPortal(clientId) {
+  await ensureTable();
+  const r = await pool.query(
+    `SELECT to_char(portal_from, 'YYYY-MM-DD') AS "from", to_char(portal_to, 'YYYY-MM-DD') AS "to",
+            COALESCE(portal_to, portal_from) < (NOW() AT TIME ZONE 'Asia/Colombo')::date AS past
+       FROM quiz_settings WHERE client_id=$1`,
+    [clientId]
+  );
+  return r.rows[0] || { from: null, to: null, past: false };
+}
+
+async function setPortal(clientId, from, to) {
+  await ensureTable();
+  await pool.query(
+    `INSERT INTO quiz_settings (client_id, portal_from, portal_to) VALUES ($1,$2,$3)
+     ON CONFLICT (client_id) DO UPDATE SET portal_from = EXCLUDED.portal_from, portal_to = EXCLUDED.portal_to`,
+    [clientId, from, to]
+  );
+}
+
+module.exports = { getPortal, setPortal, getOrCreate, markSent, byToken, applyEvent, listForClient, detail, summary, statusOf };

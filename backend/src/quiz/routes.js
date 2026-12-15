@@ -39,8 +39,10 @@ publicRouter.use(apiKeyAuth, rateLimit({
   validate: false,
 }));
 
-const publicView = s => ({
+const publicView = (s, portal) => ({
   step: s.step, answers: s.answers, completed: !!s.completed_at,
+  until: s.discount_expires_at,
+  portal: portal.from && !portal.past ? { from: portal.from, to: portal.to } : null,
   expired: !!s.discount_expires_at && new Date(s.discount_expires_at) < new Date(),
 });
 
@@ -49,7 +51,7 @@ publicRouter.get('/:token', async (req, res) => {
   try {
     const s = await store.byToken(req.params.token);
     if (!s) return res.status(404).json({ error: 'Not found' });
-    res.json(publicView(s));
+    res.json(publicView(s, await store.getPortal(s.client_id)));
   } catch (e) { console.error('[QUIZ]', e.message); res.status(500).json({ error: 'Failed' }); }
 });
 
@@ -114,6 +116,29 @@ adminRouter.get('/customer/:phone', async (req, res) => {
     const d = await store.detail(QUIZ_CLIENT, req.params.phone);
     res.json({ quiz: d && { ...d, link: linkFor(d.token) } });
   } catch (e) { fail(res, e); }
+});
+
+// A real calendar day (31 February and month 13 are refused).
+const isDate = d => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const t = new Date(`${d}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().startsWith(d);
+};
+
+adminRouter.get('/portal', async (_req, res) => {
+  try { res.json(await store.getPortal(QUIZ_CLIENT)); }
+  catch (e) { fail(res, e); }
+});
+
+// body: { from, to }  empty from clears the date
+adminRouter.put('/portal', requirePermission('chat.reply'), async (req, res) => {
+  const from = req.body?.from || null;
+  const to = (from && req.body?.to) || null;
+  if ((from && !isDate(from)) || (to && (!isDate(to) || to < from))) {
+    return res.status(400).json({ error: 'Check the dates' });
+  }
+  try { await store.setPortal(QUIZ_CLIENT, from, to); res.json(await store.getPortal(QUIZ_CLIENT)); }
+  catch (e) { fail(res, e); }
 });
 
 // body: { phone, message, send }  send=false only creates the link to copy

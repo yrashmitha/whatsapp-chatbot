@@ -8,46 +8,50 @@
 'use strict';
 
 const ASKS = ['Blocked / no-contact person to talk again', 'Restart an ended relationship',
-  'Stop fights, save the relationship', 'Pass an exam', 'Remove evil eye and blockages', 'Something else'];
+  'Solve a third person problem', 'Stop fights, save the relationship', 'Pass an exam',
+  'Remove evil eye and blockages', 'Something else'];
 
-const COST = ['Sleep', 'Work or studies', 'Health', 'Family time'];
 const TRIED = ['Talked to them', 'Waited', 'Got a gurukam', 'Tried black magic', 'Counselling', 'Another ritual', 'Nothing yet'];
-const DEEP = {
-  love: ['Feel like myself again', 'Stop blaming myself', 'Stop asking why', 'Our planned future comes back', 'Not feel alone'],
+const MATTERS = {
+  love: ['Peace of mind again', 'Dream of a future together again', 'Clear decision about the relationship',
+    'Stop worrying what comes next', 'Move life forward'],
   exam: ['Believe in myself', 'Fear goes', 'Family at ease', 'Effort not wasted', 'Planned future opens'],
   other: ['Feel like myself again', 'Fear goes', 'Peace at home', 'Move forward again', 'Not feel alone'],
 };
 
 /** Question steps in screen order, with the name shown in the CRM. */
 const STEPS = {
-  start: 'Start screen', q1: 'What they need', q2: 'What it cost them', q3: 'What they tried',
-  deep: 'What they want back', day: 'The day it happens', q6: 'Hidden thing', q7: 'Their worry',
-  refund: 'Money back screen', q8: 'Guardian Angel', rules: 'Rules', wait: 'Patience (aura)', end: 'Last screen',
+  start: 'Start screen', q1: 'What they need', q2: 'What they tried', q3: 'What matters most',
+  how: 'Ritual animation', trust: 'Trust screen', q4: 'Ask their Guardian Angel?', q5: 'Their doubt',
+  doubt: 'Answer to their doubt', q6: 'Ready to follow and wait', end: 'Last screen',
 };
 
 const SINGLE = {
-  q6: ['Yes', 'No', 'Not sure'],
-  q7: ['The money', 'Will it work', 'Privacy', 'Never done one'],
-  q8: ['Yes, wants it', 'Tell me more'],
-  rules: ['Yes, can follow', 'Will try their best'],
-  wait: ['Will wait with faith', 'Will try to be patient'],
+  q5: ['The cost', 'Will it work', 'Can I trust you', 'Privacy', 'Never done one', 'No doubt'],
+  q6: ['Yes, ready', 'Will try their best', 'Wants more details first'],
 };
 
-const kindOf = q1 => (q1 === 3 ? 'exam' : q1 >= 4 ? 'other' : 'love');
+/** Version of the question set these labels belong to. */
+const VERSION = 2;
+
+const kindOf = q1 => (q1 === 4 ? 'exam' : q1 >= 5 ? 'other' : 'love');
 
 const pick = (list, v) => [].concat(v ?? []).map(n => list[n]).filter(Boolean).join(', ');
 
 /** Turn stored answers into [{ step, question, answer }] rows for the CRM. */
 function describe(answers = {}) {
-  const lists = { q1: ASKS, q2: COST, q3: TRIED, deep: DEEP[kindOf(answers.q1)], ...SINGLE };
-  return Object.keys(STEPS)
-    .map(step => {
-      const answer = step === 'day'
-        ? (typeof answers.day === 'string' ? answers.day.trim() : '')
-        : lists[step] ? pick(lists[step], answers[step]) : '';
-      return { step, question: STEPS[step], answer };
-    })
+  if (answers.v !== VERSION) return [];
+  const love = kindOf(answers.q1) === 'love';
+  const angel = love
+    ? 'YES. Ask: what are they hiding and what do they want, is there someone else, future problems, a better future'
+    : 'YES. Ask: future problems, is a better future ahead';
+  const lists = { q1: ASKS, q2: TRIED, q3: MATTERS[kindOf(answers.q1)], q4: [angel, 'No'], ...SINGLE };
+  const rows = Object.keys(STEPS)
+    .map(step => ({ step, question: STEPS[step], answer: lists[step] ? pick(lists[step], answers[step]) : '' }))
     .filter(r => r.answer);
+  const pack = ['Private (Rs 5,000)', 'Premium (Rs 7,500)', 'Royal (Rs 12,500)'][answers.pk];
+  if (pack) rows.push({ step: 'pk', question: 'Package button pressed', answer: pack });
+  return rows;
 }
 
-module.exports = { STEPS, describe };
+module.exports = { STEPS, VERSION, describe };

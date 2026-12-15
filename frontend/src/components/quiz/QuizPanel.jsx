@@ -75,7 +75,7 @@ export default function QuizPanel({ open, onClose, phone, name, canSend = true }
                   <Row label="Last activity" value={fmt(q.last_seen_at)} />
                   <Row label="Completed" value={fmt(q.completed_at)} />
                   <Row label="10% discount" value={q.discount_expires_at && `${discountOpen ? 'Open until' : 'Ended'} ${fmt(q.discount_expires_at)}`} />
-                  <Row label="Button pressed" value={q.claimed_choice && `${q.claimed_choice === 'refund' ? 'Money back ritual' : 'Ritual'} · ${fmt(q.claimed_at)}`} />
+                  <Row label="Button pressed" value={q.claimed_choice && `${q.claimed_choice === 'refund' ? 'Royal (money back)' : 'WhatsApp'} · ${fmt(q.claimed_at)}`} />
                   <Row label="Paid" value={q.paid ? 'Yes' : 'Not yet'} />
                 </div>
               </div>

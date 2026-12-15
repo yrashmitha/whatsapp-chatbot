@@ -22,7 +22,7 @@ const DEEP = {
 const STEPS = {
   start: 'Start screen', q1: 'What they need', q2: 'What it cost them', q3: 'What they tried',
   deep: 'What they want back', day: 'The day it happens', q6: 'Hidden thing', q7: 'Their worry',
-  refund: 'Money back screen', q8: 'Guardian Angel', rules: 'Rules', q9: 'When it matters', end: 'Last screen',
+  refund: 'Money back screen', q8: 'Guardian Angel', rules: 'Rules', wait: 'Patience (aura)', end: 'Last screen',
 };
 
 const SINGLE = {
@@ -30,7 +30,7 @@ const SINGLE = {
   q7: ['The money', 'Will it work', 'Privacy', 'Never done one'],
   q8: ['Yes, wants it', 'Tell me more'],
   rules: ['Yes, can follow', 'Will try their best'],
-  q9: ['Has a fixed date', 'Within weeks', 'Within months', 'No rush'],
+  wait: ['Will wait with faith', 'Will try to be patient'],
 };
 
 const kindOf = q1 => (q1 === 3 ? 'exam' : q1 >= 4 ? 'other' : 'love');

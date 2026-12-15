@@ -67,7 +67,7 @@ async function byToken(token) {
   return r.rows[0] || null;
 }
 
-const SINGLE_KEYS = ['q1', 'q6', 'q7', 'q8', 'rules', 'q9'];
+const SINGLE_KEYS = ['q1', 'q6', 'q7', 'q8', 'rules', 'wait'];
 const MULTI_KEYS = ['q2', 'q3', 'deep'];
 const isIndex = n => Number.isInteger(n) && n >= 0 && n < 20;
 

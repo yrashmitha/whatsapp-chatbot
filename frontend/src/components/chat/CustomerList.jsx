@@ -6,6 +6,7 @@ import Spinner from '../ui/Spinner';
 import { StatusBadge } from '../leads/LeadControls';
 import { todayStr, shortDate, LEAD_STATUSES } from '../../lib/leads';
 import { usePermissions } from '../../lib/permissions';
+import { useQuizEnabled, STATUS as QUIZ_STATUS, statusText } from '../quiz/useQuiz';
 
 const WINDOW_MS = 24 * 3600_000;
 
@@ -127,6 +128,15 @@ export default function CustomerList({ clientId, selectedPhone, onSelect }) {
   });
 
   const customers = data?.customers || [];
+
+  const quizEnabled = useQuizEnabled();
+  const { data: quizData } = useQuery({
+    queryKey: ['quiz-sessions'],
+    queryFn: () => api.get('/quiz/sessions').then(r => r.data),
+    enabled: quizEnabled,
+    refetchInterval: 30_000,
+  });
+  const quizByPhone = new Map((quizData?.sessions || []).map(s => [s.phone, s]));
   // The server owns the window, so the chip cannot disagree with the sweep.
   const resumeHours = data?.resume_hours ?? 4;
 
@@ -243,6 +253,7 @@ export default function CustomerList({ clientId, selectedPhone, onSelect }) {
             const isSelected = selectedPhone === c.phone;
             const badge = windowBadge(c.last_message_at);
             const needsAttention = !!c.needs_attention;
+            const quiz = quizEnabled && quizByPhone.get(c.phone);
             return (
               <button
                 key={c.phone}
@@ -282,10 +293,16 @@ export default function CustomerList({ clientId, selectedPhone, onSelect }) {
                       {c.last_message && (
                         <div className="text-xs truncate mt-0.5" style={{ color: 'var(--text-2)' }}>{c.last_message}</div>
                       )}
-                      {(c.has_image || c.has_document || c.has_voice || c.latest_order_status || c.owned_by || c.ai_enabled === false || c.client_id || c.first_ad_name || c.prompt_strategy || c.lead_status || c.next_call_at) && (
+                      {(c.has_image || c.has_document || c.has_voice || c.latest_order_status || c.owned_by || c.ai_enabled === false || c.client_id || c.first_ad_name || c.prompt_strategy || c.lead_status || c.next_call_at || (quiz && quiz.status !== 'link')) && (
                         <div className="flex gap-1 mt-1 flex-wrap items-center">
                           {/* Lead quality and the day a call was promised. */}
                           {c.lead_status && <StatusBadge status={c.lead_status} />}
+                          {quiz && quiz.status !== 'link' && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.5 rounded font-medium"
+                              style={{ background: QUIZ_STATUS[quiz.status]?.bg, color: QUIZ_STATUS[quiz.status]?.color }}
+                            >{statusText(quiz)}</span>
+                          )}
                           {c.next_call_at && (
                             <span
                               className="text-[10px] px-1.5 py-0.5 rounded font-medium"

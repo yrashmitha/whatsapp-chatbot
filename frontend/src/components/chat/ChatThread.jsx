@@ -13,6 +13,8 @@ import TarotModal from './TarotModal';
 import GuardianAngelModal from './GuardianAngelModal';
 import CreateOrderDrawer from './CreateOrderDrawer';
 import { LeadPanel, LeadBody } from '../leads/LeadControls';
+import QuizPanel from '../quiz/QuizPanel';
+import { useQuizEnabled } from '../quiz/useQuiz';
 import Spinner from '../ui/Spinner';
 import { useToast } from '../ui/Toast';
 import { ScheduledBar, ScheduleDialog } from './ScheduleMessage';
@@ -48,6 +50,9 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
   const [guardianOpen, setGuardianOpen]       = useState(false);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
   const [messagePrefill, setMessagePrefill] = useState('');
+  const [quizOpen, setQuizOpen] = useState(false);
+  const quizEnabled = useQuizEnabled();
+  useEffect(() => { setQuizOpen(false); }, [phone]);
   const toast = useToast();
   const perms = usePermissions();
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -462,6 +467,14 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
               AI {aiEnabled ? 'on' : 'off'}
             </button>
           )}
+          {quizEnabled && (
+            <button
+              onClick={() => setQuizOpen(true)}
+              className="shrink-0 text-xs px-3 py-1.5 rounded-full font-medium transition-colors bg-sky-100 text-sky-700 hover:bg-sky-200 border-0 cursor-pointer"
+            >
+              Quiz
+            </button>
+          )}
           <button
             onClick={() => setCreateOrderOpen(true)}
             className="shrink-0 text-xs px-3 py-1.5 rounded-full font-medium transition-colors bg-indigo-100 text-indigo-700 hover:bg-indigo-200 border-0 cursor-pointer"
@@ -676,6 +689,11 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
         )}
       </div>
       </div>
+
+      {quizEnabled && (
+        <QuizPanel key={phone} open={quizOpen} onClose={() => setQuizOpen(false)} phone={phone} name={name}
+          canSend={perms.can('chat.reply')} />
+      )}
 
       {/* Create Order Drawer */}
       <CreateOrderDrawer

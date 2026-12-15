@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import api from '../../lib/api';
+import Drawer from '../ui/Drawer';
+import Spinner from '../ui/Spinner';
+import Button from '../ui/Button';
+import { useToast } from '../ui/Toast';
+import { STATUS, statusText } from './useQuiz';
+
+// Written by ChatGPT for this message; edit before sending if you like.
+const DEFAULT_INVITE = `ඔයාගේ ප්‍රශ්නය හරියට තේරුම් ගන්න අපිට පොඩි ප්‍රශ්න කිහිපයකට උත්තර දෙන්නකෝ. 🤍
+පහළ link එකෙන් ඒ ප්‍රශ්නවලට උත්තර දෙන්න.
+ඉවර කරලා පැය 2ක් ඇතුළත අපිට message කළොත් 10%ක වට්ටමක් ලැබෙනවා.`;
+
+const fmt = d => d ? new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Colombo', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+
+function Row({ label, value }) {
+  if (!value) return null;
+  return (
+    <div className="flex justify-between gap-3 text-xs py-1">
+      <span style={{ color: 'var(--text-3)' }}>{label}</span>
+      <span className="text-right" style={{ color: 'var(--text-1)' }}>{value}</span>
+    </div>
+  );
+}
+
+export default function QuizPanel({ open, onClose, phone, name, canSend = true }) {
+  const [message, setMessage] = useState(DEFAULT_INVITE);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const qc = useQueryClient();
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['quiz-customer', phone],
+    queryFn: () => api.get(`/quiz/customer/${phone}`).then(r => r.data),
+    enabled: open,
+    refetchInterval: open ? 10_000 : false,
+  });
+  const q = data?.quiz;
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['quiz-customer', phone] });
+    qc.invalidateQueries({ queryKey: ['quiz-sessions'] });
+    qc.invalidateQueries({ queryKey: ['messages', phone] });
+  };
+
+  const run = async (send) => {
+    if (send && !confirm(`Send the quiz link to ${name || phone} on WhatsApp now?`)) return;
+    setBusy(true);
+    try {
+      const r = await api.post('/quiz/send', { phone, message, send });
+      if (send) toast.success('Quiz link sent');
+      else { await navigator.clipboard?.writeText(r.data.link); toast.success('Link copied'); }
+      refresh();
+    } catch (e) {
+      toast.error(e?.response?.data?.error || 'Could not send the quiz');
+    } finally { setBusy(false); }
+  };
+
+  const discountOpen = q?.discount_expires_at && new Date(q.discount_expires_at) > new Date();
+
+  return (
+    <Drawer open={open} onClose={onClose} title={`Quiz · ${name || phone}`} width="440px">
+      <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+        {isLoading ? <div className="flex justify-center py-6"><Spinner /></div> : (
+          <>
+            {q && q.status !== 'link' && (
+              <div>
+                <span className="text-xs font-semibold rounded-full px-2 py-1"
+                  style={{ background: STATUS[q.status]?.bg, color: STATUS[q.status]?.color }}>{statusText(q)}</span>
+                <div className="mt-3">
+                  {q.status !== 'completed' && q.opened_at && <Row label="Stopped on" value={q.step_name} />}
+                  <Row label="Sent" value={fmt(q.sent_at)} />
+                  <Row label="Opened" value={fmt(q.opened_at)} />
+                  <Row label="Last activity" value={fmt(q.last_seen_at)} />
+                  <Row label="Completed" value={fmt(q.completed_at)} />
+                  <Row label="10% discount" value={q.discount_expires_at && `${discountOpen ? 'Open until' : 'Ended'} ${fmt(q.discount_expires_at)}`} />
+                  <Row label="Button pressed" value={q.claimed_choice && `${q.claimed_choice === 'refund' ? 'Money back ritual' : 'Ritual'} · ${fmt(q.claimed_at)}`} />
+                  <Row label="Paid" value={q.paid ? 'Yes' : 'Not yet'} />
+                </div>
+              </div>
+            )}
+
+            {q?.answers?.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-2)' }}>Their answers</div>
+                {q.answers.map(a => (
+                  <div key={a.step} className="rounded-lg px-3 py-2" style={{ background: 'var(--bg-card)' }}>
+                    <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>{a.question}</div>
+                    <div className="text-sm whitespace-pre-wrap break-words" style={{ color: 'var(--text-1)' }}>{a.answer}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {canSend && <div className="flex flex-col gap-2">
+              <div className="text-xs font-semibold" style={{ color: 'var(--text-2)' }}>
+                {q?.sent_at ? 'Send again (they continue where they stopped)' : 'Send the quiz'}
+              </div>
+              <textarea
+                value={message}
+                onChange={e => setMessage(e.target.value)}
+                rows={5}
+                maxLength={900}
+                className="w-full text-sm rounded-lg p-2 outline-none"
+                style={{ background: 'var(--bg-base)', color: 'var(--text-1)', border: '1px solid var(--border)' }}
+              />
+              <div className="flex gap-2">
+                <Button size="sm" onClick={() => run(true)} disabled={busy}>Send on WhatsApp</Button>
+                <Button size="sm" variant="ghost" onClick={() => run(false)} disabled={busy}>Copy link only</Button>
+              </div>
+              <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>The personal link is added under your message.</div>
+            </div>}
+          </>
+        )}
+      </div>
+    </Drawer>
+  );
+}

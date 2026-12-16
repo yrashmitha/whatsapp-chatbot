@@ -23,13 +23,37 @@ const MATTERS = {
 const STEPS = {
   start: 'Start screen', q1: 'What they need', q2: 'What they tried', q3: 'What matters most',
   how: 'Ritual animation', trust: 'Trust screen', q4: 'Ask their Guardian Angel?', q5: 'Their doubt',
-  doubt: 'Answer to their doubt', q6: 'Ready to follow and wait', end: 'Last screen',
+  doubt: 'Answer to their doubt', q6: 'Ready to follow and wait', end: 'Summary of their answers',
+  plan: 'Choosing what fits them',
 };
 
 const SINGLE = {
   q5: ['The cost', 'Will it work', 'Can I trust you', 'Privacy', 'Never done one', 'No doubt'],
   q6: ['Yes, ready', 'Will try their best', 'Wants more details first'],
 };
+
+/** One word per screen, for the step bar in the CRM. */
+const SHORT = {
+  start: 'Start', q1: 'Need', q2: 'Tried', q3: 'Matters', how: 'Ritual', trust: 'Trust', q4: 'Angel',
+  q5: 'Doubt', doubt: 'Reply', q6: 'Ready', end: 'Summary', plan: 'Pricing',
+};
+
+/**
+ * Numbered steps for one person: done, doing, dropped or still ahead.
+ * The doubt reply screen only exists when their doubt was one of the first five.
+ */
+function journey(step, status, answers = {}) {
+  const keys = Object.keys(SHORT).filter(k => k !== 'doubt' || (answers.q5 >= 0 && answers.q5 <= 4) || step === 'doubt');
+  const at = keys.indexOf(step);
+  if (at < 0) return [];
+  const stuck = ['stopped', 'left'].includes(status);
+  return keys.map((k, i) => {
+    let state = 'ahead';
+    if (i < at) state = 'done';
+    else if (i === at) state = status === 'completed' ? 'done' : stuck ? 'dropped' : 'doing';
+    return { n: i + 1, key: k, label: SHORT[k], state };
+  });
+}
 
 /** Version of the question set these labels belong to. */
 const VERSION = 2;
@@ -49,9 +73,14 @@ function describe(answers = {}) {
   const rows = Object.keys(STEPS)
     .map(step => ({ step, question: STEPS[step], answer: lists[step] ? pick(lists[step], answers[step]) : '' }))
     .filter(r => r.answer);
+  const CARDS = ['Royal', 'Premium', 'Private', 'Shared Ritual (group blessing)'];
+  const seen = [].concat(answers.pv ?? []).map(n => CARDS[n]).filter(Boolean).join(', ');
+  if (seen) rows.push({ step: 'pv', question: 'Opened the price side of', answer: seen });
+  if (answers.lk === 1) rows.push({ step: 'lk', question: 'Opened "lock your slot with Rs 1,000"', answer: 'Yes' });
+  if (answers.sa === 1) rows.push({ step: 'sa', question: 'Opened "see all packages"', answer: 'Yes' });
   const pack = ['Private (Rs 5,000)', 'Premium (Rs 7,500)', 'Royal (Rs 12,500)'][answers.pk];
   if (pack) rows.push({ step: 'pk', question: 'Package button pressed', answer: pack });
   return rows;
 }
 
-module.exports = { STEPS, VERSION, describe };
+module.exports = { STEPS, VERSION, describe, journey };

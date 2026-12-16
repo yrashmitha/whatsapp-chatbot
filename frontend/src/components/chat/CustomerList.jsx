@@ -303,6 +303,12 @@ export default function CustomerList({ clientId, selectedPhone, onSelect }) {
                               style={{ background: QUIZ_STATUS[quiz.status]?.bg, color: QUIZ_STATUS[quiz.status]?.color }}
                             >{statusText(quiz)}</span>
                           )}
+                          {quiz && quiz.priced && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.5 rounded font-medium"
+                              style={{ background: 'rgba(250,204,21,0.2)', color: '#facc15' }}
+                            >Checked prices</span>
+                          )}
                           {c.next_call_at && (
                             <span
                               className="text-[10px] px-1.5 py-0.5 rounded font-medium"

@@ -68,12 +68,31 @@ export default function QuizPanel({ open, onClose, phone, name, canSend = true }
               <div>
                 <span className="text-xs font-semibold rounded-full px-2 py-1"
                   style={{ background: STATUS[q.status]?.bg, color: STATUS[q.status]?.color }}>{statusText(q)}</span>
+                {q.priced && <span className="ml-2 text-xs font-semibold rounded-full px-2 py-1"
+                  style={{ background: 'rgba(250,204,21,0.2)', color: '#facc15' }}>Checked prices</span>}
+                {q.journey?.length > 0 && (
+                  <div className="mt-3 flex gap-1 overflow-x-auto pb-1">
+                    {q.journey.map(j => {
+                      const c = { done: ['rgba(16,185,129,0.18)', '#34d399'], doing: ['rgba(59,130,246,0.2)', '#60a5fa'],
+                        dropped: ['rgba(239,68,68,0.2)', '#f87171'], ahead: ['var(--bg-card)', 'var(--text-3)'] }[j.state];
+                      const mark = { done: '✅', doing: '●', dropped: '✕', ahead: '' }[j.state];
+                      return (
+                        <div key={j.key} className="flex flex-col items-center shrink-0 rounded-lg px-1.5 py-1"
+                          style={{ background: c[0], color: c[1], minWidth: 46 }}>
+                          <span className="text-xs font-bold">{j.n} {mark}</span>
+                          <span className="text-[10px] font-medium">{j.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="mt-3">
-                  {q.status !== 'completed' && q.opened_at && <Row label="Stopped on" value={q.step_name} />}
+                  {q.opened_at && <Row label="Last page they saw" value={`${q.journey?.find(j => j.key === q.step)?.n ?? ''} · ${q.step_name}`} />}
                   <Row label="Sent" value={fmt(q.sent_at)} />
                   <Row label="Opened" value={fmt(q.opened_at)} />
                   <Row label="Last activity" value={fmt(q.last_seen_at)} />
-                  <Row label="Completed" value={fmt(q.completed_at)} />
+                  <Row label="Reached the pricing page" value={fmt(q.completed_at)} />
+                  <Row label="Checked prices" value={q.priced ? 'Yes' : q.completed_at ? 'No' : ''} />
                   <Row label="10% discount" value={q.discount_expires_at && `${discountOpen ? 'Open until' : 'Ended'} ${fmt(q.discount_expires_at)}`} />
                   <Row label="Button pressed" value={q.claimed_choice && `${q.claimed_choice === 'refund' ? 'Royal (money back)' : 'WhatsApp'} · ${fmt(q.claimed_at)}`} />
                   <Row label="Paid" value={q.paid ? 'Yes' : 'Not yet'} />

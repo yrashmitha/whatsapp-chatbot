@@ -69,8 +69,8 @@ export default function QuizSummary() {
   if (!data) return null;
 
   const steps = [
-    ['Sent', data.sent], ['Opened', data.opened], ['Completed', data.completed],
-    ['Pressed WhatsApp', data.pressed], ['Paid', data.paid],
+    ['Sent', data.sent], ['Opened', data.opened], ['Reached pricing', data.completed],
+    ['Checked prices', data.priced], ['Pressed WhatsApp', data.pressed], ['Paid', data.paid],
   ];
   const stops = data.drop_off.filter(d => d.count > 0);
   const max = Math.max(1, ...stops.map(d => d.count));

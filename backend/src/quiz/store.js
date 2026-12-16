@@ -8,7 +8,7 @@
 
 const crypto = require('crypto');
 const { pool, IS_PG } = require('../db/connection');
-const { STEPS, VERSION, describe } = require('./definition');
+const { STEPS, VERSION, describe, journey } = require('./definition');
 
 const DISCOUNT_HOURS = 2;
 const STALE_MINUTES = 10;
@@ -77,8 +77,8 @@ async function byToken(token) {
   return r.rows[0] || null;
 }
 
-const SINGLE_KEYS = ['q1', 'q3', 'q4', 'q5', 'q6', 'pk'];
-const MULTI_KEYS = ['q2'];
+const SINGLE_KEYS = ['q1', 'q3', 'q4', 'q5', 'q6', 'pk', 'pr', 'lk', 'sa', 'pl'];
+const MULTI_KEYS = ['q2', 'pv'];
 const isIndex = n => Number.isInteger(n) && n >= 0 && n < 20;
 
 /** Keep only known answer keys and sane values from the public page. */
@@ -106,15 +106,16 @@ async function applyEvent(token, ev) {
 
   sets.push('opened_at = COALESCE(opened_at, NOW())');
   // A link first used with an older question set starts again from clean.
-  const restart = row.answers?.v !== VERSION && ev.answers?.v === VERSION && ev.step !== 'end';
+  const restart = row.answers?.v !== VERSION && ev.answers?.v === VERSION && ev.step !== 'end' && ev.step !== 'plan';
   if (restart) sets.push('discount_expires_at = NULL', 'completed_at = NULL', 'claimed_choice = NULL', 'claimed_at = NULL');
 
   if (Object.prototype.hasOwnProperty.call(STEPS, ev.step)) {
     add('step = ?', ev.step);
     add('step_no = ?', count(ev.stepNo));
     add('total = ?', count(ev.total));
-    if (ev.step === 'end') {
-      // The 2 hour clock starts when they finish, and never resets.
+    // The quiz page live before the pricing step existed ends at 'end'; the new one marks itself with pl:1.
+    if (ev.step === 'plan' || (ev.step === 'end' && ev.answers?.pl !== 1)) {
+      // Done means they reached the pricing page. The 2 hour clock starts then, and never resets.
       sets.push('completed_at = COALESCE(completed_at, NOW())');
       sets.push(`discount_expires_at = COALESCE(discount_expires_at, NOW() + INTERVAL '${DISCOUNT_HOURS} hours')`);
     }
@@ -131,6 +132,9 @@ async function applyEvent(token, ev) {
   const r = await pool.query(`UPDATE quiz_sessions SET ${sets.join(', ')} WHERE token=$1 RETURNING *`, vals);
   return r.rows[0];
 }
+
+/** They turned a price card over (or opened the shared Ritual card): a warmer lead. */
+const viewedPrices = s => [].concat(s.answers?.pv ?? []).length > 0;
 
 /** sent | link | opened | stopped | left | completed */
 function statusOf(s, now = Date.now()) {
@@ -158,7 +162,7 @@ async function listForClient(clientId) {
   await ensureTable();
   const r = await pool.query('SELECT * FROM quiz_sessions WHERE client_id=$1', [clientId]);
   return r.rows.map(s => ({
-    phone: s.phone_number, status: statusOf(s), step_no: s.step_no, total: s.total, claimed: s.claimed_choice,
+    phone: s.phone_number, status: statusOf(s), step_no: s.step_no, total: s.total, claimed: s.claimed_choice, priced: viewedPrices(s),
   }));
 }
 
@@ -173,7 +177,8 @@ async function detail(clientId, phone) {
     token: s.token, status: statusOf(s), step: s.step, step_name: STEPS[s.step], step_no: s.step_no, total: s.total,
     sent_at: s.sent_at, opened_at: s.opened_at, last_seen_at: s.last_seen_at, completed_at: s.completed_at,
     claimed_at: s.claimed_at, claimed_choice: s.claimed_choice, discount_expires_at: s.discount_expires_at,
-    answers: describe(s.answers), paid: paid.has(s.token),
+    answers: describe(s.answers), paid: paid.has(s.token), priced: viewedPrices(s),
+    journey: s.opened_at ? journey(s.step, statusOf(s), s.answers) : [],
   };
 }
 
@@ -187,7 +192,7 @@ async function summary(clientId, days) {
   );
   const rows = r.rows;
   const paid = await paidPhones(rows);
-  const dropOff = Object.keys(STEPS).filter(k => k !== 'end').map(step => ({
+  const dropOff = Object.keys(STEPS).filter(k => k !== 'plan').map(step => ({
     step, name: STEPS[step],
     count: rows.filter(s => s.opened_at && !s.completed_at && s.step === step).length,
   }));
@@ -196,6 +201,7 @@ async function summary(clientId, days) {
     sent: rows.length,
     opened: rows.filter(s => s.opened_at).length,
     completed: rows.filter(s => s.completed_at).length,
+    priced: rows.filter(viewedPrices).length,
     pressed: rows.filter(s => s.claimed_at).length,
     pressed_refund: rows.filter(s => s.claimed_choice === 'refund').length,
     paid: paid.size,

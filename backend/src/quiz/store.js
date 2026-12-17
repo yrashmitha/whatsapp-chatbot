@@ -258,7 +258,7 @@ async function setAutoNudge(clientId, on) {
 async function dueNudges(clientId) {
   await ensureTable();
   const r = await pool.query(
-    `SELECT q.token, q.phone_number
+    `SELECT q.token, q.phone_number, q.answers
        FROM quiz_sessions q
        JOIN customers c ON c.phone_number = q.phone_number AND c.client_id = q.client_id
       WHERE q.client_id = $1 AND q.nudged_at IS NULL AND q.claimed_at IS NULL

@@ -8,8 +8,10 @@
 'use strict';
 
 const ASKS = ['Blocked / no-contact person to talk again', 'Restart an ended relationship',
-  'Solve a third person problem', 'Stop fights, save the relationship', 'Pass an exam',
-  'Remove evil eye and blockages', 'Something else'];
+  'Know their true feelings and if someone else is involved', 'Solve a third person problem',
+  'Stop fights, save the relationship', 'Family against the relationship, or marriage problems', 'Something else'];
+
+const HOW_LONG = ['This week', '1 to 4 weeks', '1 to 6 months', 'More than 6 months'];
 
 const TRIED = ['Talked to them', 'Waited', 'Got a gurukam', 'Tried black magic', 'Counselling', 'Another ritual', 'Nothing yet'];
 const MATTERS = {
@@ -21,7 +23,7 @@ const MATTERS = {
 
 /** Question steps in screen order, with the name shown in the CRM. */
 const STEPS = {
-  start: 'Start screen', q1: 'What they need', q2: 'What they tried', q3: 'What matters most',
+  start: 'Start screen', q1: 'What they need', q7: 'How long it has been going on', q2: 'What they tried', q3: 'What matters most',
   how: 'Ritual animation', trust: 'Trust screen', q4: 'Ask their Guardian Angel?', q5: 'Their doubt',
   doubt: 'Answer to their doubt', q6: 'Ready to follow and wait', end: 'Summary of their answers',
   plan: 'Choosing what fits them',
@@ -34,7 +36,7 @@ const SINGLE = {
 
 /** One word per screen, for the step bar in the CRM. */
 const SHORT = {
-  start: 'Start', q1: 'Need', q2: 'Tried', q3: 'Matters', how: 'Ritual', trust: 'Trust', q4: 'Angel',
+  start: 'Start', q1: 'Need', q7: 'Time', q2: 'Tried', q3: 'Matters', how: 'Ritual', trust: 'Trust', q4: 'Angel',
   q5: 'Doubt', doubt: 'Reply', q6: 'Ready', end: 'Summary', plan: 'Pricing',
 };
 
@@ -56,9 +58,9 @@ function journey(step, status, answers = {}) {
 }
 
 /** Version of the question set these labels belong to. */
-const VERSION = 2;
+const VERSION = 3;
 
-const kindOf = q1 => (q1 === 4 ? 'exam' : q1 >= 5 ? 'other' : 'love');
+const kindOf = q1 => (q1 === 6 ? 'other' : 'love');
 
 const pick = (list, v) => [].concat(v ?? []).map(n => list[n]).filter(Boolean).join(', ');
 
@@ -69,7 +71,7 @@ function describe(answers = {}) {
   const angel = love
     ? 'YES. Ask: what are they hiding and what do they want, is there someone else, future problems, a better future'
     : 'YES. Ask: future problems, is a better future ahead';
-  const lists = { q1: ASKS, q2: TRIED, q3: MATTERS[kindOf(answers.q1)], q4: [angel, 'No'], ...SINGLE };
+  const lists = { q1: ASKS, q7: HOW_LONG, q2: TRIED, q3: MATTERS[kindOf(answers.q1)], q4: [angel, 'No'], ...SINGLE };
   const rows = Object.keys(STEPS)
     .map(step => ({ step, question: STEPS[step], answer: lists[step] ? pick(lists[step], answers[step]) : '' }))
     .filter(r => r.answer);

@@ -21,6 +21,8 @@ const HELP = [
   ['For them to come back to me', 'To know their true feelings', 'To calm my mind', 'To protect our relationship', 'To understand my future with them'],
 ];
 
+const SERVICES = ['Ritual in my own name for my need, with Photos and Video', 'Reiki: ease my stress and gain strength to stand strong in this hard time', 'Special mantra methods for my need, to speed up results', 'Free Tarot reading after one month, to see how the Ritual energy was absorbed for my need', 'Money back option if no good results for my matter within 6 months'];
+
 const REL = ['A couple', 'Married', 'Secret or complicated', 'Two men', 'Two women', 'Prefers not to say'];
 
 const HOW_LONG = ['This week', '1 to 4 weeks', '1 to 6 months', 'More than 6 months'];
@@ -82,6 +84,8 @@ function describe(answers = {}) {
   if (typeof answers.tx === 'string' && answers.tx.trim()) {
     rows.splice(1, 0, { step: 'tx', question: 'Their own words', answer: answers.tx.trim() });
   }
+  const chosen = [].concat(answers.sv ?? []).map(n => SERVICES[n]).filter(Boolean);
+  if (chosen.length) rows.push({ step: 'sv', question: 'Services they chose on the last page', answer: chosen.join('  |  ') });
   const CARDS = ['Royal', 'Premium', 'Private', 'Shared Ritual (group blessing)'];
   const seen = [].concat(answers.pv ?? []).map(n => CARDS[n]).filter(Boolean).join(', ');
   if (seen) rows.push({ step: 'pv', question: 'Opened the price side of', answer: seen });

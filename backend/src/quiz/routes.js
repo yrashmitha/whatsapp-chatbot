@@ -182,4 +182,4 @@ adminRouter.post('/send', requirePermission('chat.reply'), async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-module.exports = { publicRouter, adminRouter };
+module.exports = { publicRouter, adminRouter, linkFor, QUIZ_CLIENT };

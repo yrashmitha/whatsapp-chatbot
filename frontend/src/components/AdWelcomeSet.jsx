@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { DEFAULT_INVITE as DEFAULT_QUIZ_INVITE } from './quiz/QuizPanel';
 
 /**
  * The welcome message set for one ad: several messages (text or an image from
@@ -90,7 +91,7 @@ export default function AdWelcomeSet({ adId, clientId, toast, ruleSaved }) {
         <div key={i} className="rounded-lg border border-slate-200 bg-white p-2 flex flex-col gap-1.5">
           <div className="flex items-center gap-2 text-xs">
             <span className="font-semibold text-slate-700">Message {i + 1}</span>
-            <span className="text-slate-400">{s.kind === 'image' ? 'Image' : 'Text'}</span>
+            <span className="text-slate-400">{s.kind === 'image' ? 'Image' : s.kind === 'quiz' ? 'Quiz invite + link' : 'Text'}</span>
             <span className="ml-auto flex gap-1">
               <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up" className="px-1.5 border border-slate-200 rounded bg-white cursor-pointer disabled:opacity-30">↑</button>
               <button type="button" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label="Move down" className="px-1.5 border border-slate-200 rounded bg-white cursor-pointer disabled:opacity-30">↓</button>
@@ -108,6 +109,11 @@ export default function AdWelcomeSet({ adId, clientId, toast, ruleSaved }) {
               )}
               <textarea className={field} rows={2} value={s.caption || ''} onChange={e => update(i, { caption: e.target.value })} placeholder="Caption (optional)" />
             </>
+          ) : s.kind === 'quiz' ? (
+            <>
+              <textarea className={field} rows={5} value={s.message ?? ''} onChange={e => update(i, { message: e.target.value })} placeholder="Quiz invite text" />
+              <div className="text-xs text-slate-400">The customer's own quiz link is added under this text when it is sent.</div>
+            </>
           ) : (
             <textarea className={field} rows={5} value={s.message || ''} onChange={e => update(i, { message: e.target.value })} placeholder="Message text, exactly as it should be sent" />
           )}
@@ -119,6 +125,8 @@ export default function AdWelcomeSet({ adId, clientId, toast, ruleSaved }) {
           className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 cursor-pointer">+ Text message</button>
         <button type="button" onClick={() => setSteps(l => [...l, { kind: 'image', media_id: null, caption: '' }])}
           className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 cursor-pointer">+ Image</button>
+        <button type="button" onClick={() => setSteps(l => [...l, { kind: 'quiz', message: DEFAULT_QUIZ_INVITE }])}
+          className="text-xs px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 cursor-pointer">+ Quiz link</button>
         <button type="button" onClick={() => setPasteOpen(v => !v)}
           className="text-xs px-3 py-1.5 rounded-lg border border-violet-200 bg-violet-50 text-violet-700 cursor-pointer">Paste a whole set</button>
         <button type="button" onClick={save} disabled={busy || !ruleSaved}

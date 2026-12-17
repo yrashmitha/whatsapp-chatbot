@@ -54,6 +54,9 @@ async function saveSteps(req, res) {
         const ok = id && (await db.pgQuery('SELECT 1 FROM client_media WHERE id=$1 AND client_id=$2', [id, clientId])).rows.length;
         if (!ok) return res.status(400).json({ error: `Message ${i + 1}: pick an image from your media library` });
         if (s.caption && s.caption.length > 1024) return res.status(400).json({ error: `Message ${i + 1}: caption is too long` });
+      } else if (s?.kind === 'quiz') {
+        if (clientId !== (process.env.QUIZ_CLIENT_ID || 'pj')) return res.status(400).json({ error: `Message ${i + 1}: the quiz belongs to another brand and cannot be used here` });
+        if (s.message != null && (typeof s.message !== 'string' || s.message.length > 900)) return res.status(400).json({ error: `Message ${i + 1}: quiz text is longer than 900 characters` });
       } else {
         return res.status(400).json({ error: `Message ${i + 1}: must be text or an image` });
       }
@@ -67,7 +70,7 @@ async function saveSteps(req, res) {
         await conn.query(
           `INSERT INTO ad_welcome_steps (client_id, ad_id, step_no, kind, message, media_id, caption)
            VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [clientId, adId, i + 1, s.kind, s.kind === 'text' ? s.message : null,
+          [clientId, adId, i + 1, s.kind, s.kind === 'text' || s.kind === 'quiz' ? (s.message ?? null) : null,
            s.kind === 'image' ? parseInt(s.media_id, 10) : null, s.kind === 'image' ? (s.caption || null) : null]);
       }
       await conn.query('COMMIT');

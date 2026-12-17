@@ -106,6 +106,19 @@ async function sendIfApplicable(client, phone, adId, opts = {}) {
         wamid = await sendImage(phone, link, s.caption || '', client);
         if (!wamid) throw new Error(`step ${s.step_no}: WhatsApp did not accept the image`);
         await db.insertMessage(phone, s.caption ? `[Image] ${s.caption}` : '[Image]', 'bot', null, client.id, 'image', link, wamid);
+      } else if (s.kind === 'quiz') {
+        // The quiz invite: the saved text, then this customer's own quiz link (the same link a later send reuses).
+        const quizStore = require('../quiz/store');
+        const { linkFor, QUIZ_CLIENT } = require('../quiz/routes');
+        if (client.id !== QUIZ_CLIENT) throw new Error(`step ${s.step_no}: the quiz is not set up for this brand`);
+        const session = await quizStore.getOrCreate(client.id, phone);
+        const intro = String(s.message || '').trim();
+        const text = intro ? `${intro}\n\n${linkFor(session.token)}` : linkFor(session.token);
+        wamid = await sendWhatsAppMessage(phone, text, client);
+        if (!wamid) throw new Error(`step ${s.step_no}: WhatsApp did not accept the quiz message`);
+        await db.insertMessage(phone, text, 'bot', null, client.id, null, null, wamid);
+        await quizStore.markSent(session.token).catch(() => {});
+        texts.push(intro || 'quiz link');
       } else {
         const text = s.message || '';
         if (!text.trim()) continue;

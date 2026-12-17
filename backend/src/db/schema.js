@@ -392,6 +392,11 @@ async function init() {
         );
         CREATE INDEX IF NOT EXISTS idx_ad_welcome_log_ad ON ad_welcome_log (client_id, ad_id);
       `);
+      // A third kind of step: the quiz invite (text, then the customer's own quiz link).
+      await pool.query(`
+        ALTER TABLE ad_welcome_steps DROP CONSTRAINT IF EXISTS ad_welcome_steps_kind_check;
+        ALTER TABLE ad_welcome_steps ADD CONSTRAINT ad_welcome_steps_kind_check CHECK (kind IN ('text', 'image', 'quiz'));
+      `);
     } catch (e) { console.warn('[SCHEMA] ad welcome set tables not created:', e.message); }
 
     // An operator flags a chat with a day the customer named ("Monday",

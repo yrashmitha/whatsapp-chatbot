@@ -78,8 +78,8 @@ async function byToken(token) {
   return r.rows[0] || null;
 }
 
-const SINGLE_KEYS = ['q1', 'q7', 'q3', 'q4', 'q5', 'q6', 'pk', 'pr', 'lk', 'sa', 'pl', 'ot'];
-const MULTI_KEYS = ['q2', 'pv'];
+const SINGLE_KEYS = ['q1', 'q7', 'q9', 'q4', 'q5', 'q6', 'pk', 'pr', 'lk', 'sa', 'pl', 'ot'];
+const MULTI_KEYS = ['q2', 'q8', 'pv'];
 const isIndex = n => Number.isInteger(n) && n >= 0 && n < 20;
 
 /** Keep only known answer keys and sane values from the public page. */
@@ -87,7 +87,8 @@ function cleanAnswers(a) {
   const out = {};
   if (!a || typeof a !== 'object') return out;
   for (const k of SINGLE_KEYS) if (isIndex(a[k])) out[k] = a[k];
-  for (const k of MULTI_KEYS) if (Array.isArray(a[k])) out[k] = [...new Set(a[k].filter(isIndex))];
+  for (const k of MULTI_KEYS) if (Array.isArray(a[k])) out[k] = [...new Set(a[k].filter(isIndex))].slice(0, k === 'q8' ? 3 : 30);
+  if (typeof a.tx === 'string') out.tx = a.tx.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
   if (a.v === VERSION) out.v = VERSION;
   return out;
 }

@@ -29,7 +29,7 @@ function pickMimeType() {
  * @param {string} props.clientId
  * @param {Function} [props.onSent]
  */
-export default function VoiceRecordButton({ phone, clientId, onSent }) {
+export default function VoiceRecordButton({ phone, clientId, onSent, inline = false }) {
   const toast = useToast();
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -180,7 +180,7 @@ export default function VoiceRecordButton({ phone, clientId, onSent }) {
         <div
           role="status"
           aria-live="polite"
-          className={`absolute bottom-full left-0 right-0 z-30 px-3 py-2 flex items-center gap-3 text-white shadow-lg ${silent ? 'bg-amber-600' : 'bg-red-600'}`}
+          className={`${inline ? 'relative rounded-xl w-full basis-full order-last mt-2' : 'absolute bottom-full left-0 right-0 z-30'} px-3 py-2 flex items-center gap-3 text-white shadow-lg ${silent ? 'bg-amber-600' : 'bg-red-600'}`}
         >
           <span className="flex items-center gap-2 text-sm font-semibold shrink-0">
             <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse" />
@@ -216,6 +216,7 @@ export default function VoiceRecordButton({ phone, clientId, onSent }) {
       onClick={start}
       disabled={send.isPending}
       title="Record a voice note"
+      style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
       className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 hover:text-violet-500 hover:border-violet-300 cursor-pointer disabled:opacity-50"
     >
       {send.isPending ? '…' : '🎤'}

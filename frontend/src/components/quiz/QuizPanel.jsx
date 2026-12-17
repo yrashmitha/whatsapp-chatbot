@@ -144,9 +144,9 @@ export default function QuizPanel({ open, onClose, phone, name, clientId, canSen
 
             {canSend && <div className="flex flex-col gap-2">
               <div className="text-xs font-semibold" style={{ color: 'var(--text-2)' }}>Voice message</div>
-              <div className="flex items-center gap-2">
-                <VoiceRecordButton phone={phone} clientId={clientId} onSent={refresh} />
-                <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>Hold to record. It goes straight to {name || phone}, same as in the chat.</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <VoiceRecordButton phone={phone} clientId={clientId} onSent={refresh} inline />
+                <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>Tap the microphone to start, tap Send when you finish. It goes straight to {name || phone}, same as in the chat.</span>
               </div>
             </div>}
 

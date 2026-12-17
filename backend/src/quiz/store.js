@@ -252,7 +252,7 @@ async function setAutoNudge(clientId, on) {
 }
 
 /**
- * Finished the quiz 30 minutes to 3 hours ago, still no reply and no button, offer still open,
+ * Finished the quiz 30 minutes to 3 hours ago, no message from them since (a button press that was never followed by a message still counts, after 10 minutes), offer window still open,
  * not paid, nudge not sent yet. Their last message is inside WhatsApp's 24 hour window.
  */
 async function dueNudges(clientId) {
@@ -261,11 +261,12 @@ async function dueNudges(clientId) {
     `SELECT q.token, q.phone_number, q.answers
        FROM quiz_sessions q
        JOIN customers c ON c.phone_number = q.phone_number AND c.client_id = q.client_id
-      WHERE q.client_id = $1 AND q.nudged_at IS NULL AND q.claimed_at IS NULL
+      WHERE q.client_id = $1 AND q.nudged_at IS NULL
+        AND (q.claimed_at IS NULL OR q.claimed_at < NOW() - INTERVAL '10 minutes')
         AND q.completed_at BETWEEN NOW() - INTERVAL '3 hours' AND NOW() - INTERVAL '30 minutes'
         AND q.discount_expires_at > NOW()
         AND c.last_customer_message_at > NOW() - INTERVAL '23 hours'
-        AND c.last_customer_message_at < q.completed_at
+        AND c.last_customer_message_at < COALESCE(q.claimed_at, q.completed_at)
         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.phone_number = q.phone_number AND o.client_id = q.client_id
                          AND o.status = ANY($2) AND o.created_at >= COALESCE(q.sent_at, q.created_at))
       LIMIT 20`,

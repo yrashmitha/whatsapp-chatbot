@@ -6,6 +6,7 @@ import Spinner from '../ui/Spinner';
 import Button from '../ui/Button';
 import { useToast } from '../ui/Toast';
 import { STATUS, statusText } from './useQuiz';
+import VoiceRecordButton from '../chat/VoiceRecordButton';
 
 // Wording typed by the owner. He can still edit it before sending; the edited wording is remembered.
 export const DEFAULT_INVITE = `ආයුබෝවන් 🙏🏽 ඔයාගේ ප්‍රශ්නය හරියට තේරුම් ගන්න අපිට පොඩි ප්‍රශ්න කිහිපයකට උත්තර දෙන්න. 🤍
@@ -24,7 +25,7 @@ function Row({ label, value }) {
   );
 }
 
-export default function QuizPanel({ open, onClose, phone, name, canSend = true }) {
+export default function QuizPanel({ open, onClose, phone, name, clientId, canSend = true }) {
   const [edited, setMessage] = useState(null);
   const [busy, setBusy] = useState(false);
   const [nudge, setNudge] = useState(null); // null = closed, string = editable nudge text
@@ -140,6 +141,14 @@ export default function QuizPanel({ open, onClose, phone, name, canSend = true }
                 ))}
               </div>
             )}
+
+            {canSend && <div className="flex flex-col gap-2">
+              <div className="text-xs font-semibold" style={{ color: 'var(--text-2)' }}>Voice message</div>
+              <div className="flex items-center gap-2">
+                <VoiceRecordButton phone={phone} clientId={clientId} onSent={refresh} />
+                <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>Hold to record. It goes straight to {name || phone}, same as in the chat.</span>
+              </div>
+            </div>}
 
             {canSend && q && <div className="flex flex-col gap-2">
               <div className="text-xs font-semibold" style={{ color: 'var(--text-2)' }}>Nudge message</div>

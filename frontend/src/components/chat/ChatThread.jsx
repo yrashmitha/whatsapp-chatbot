@@ -691,7 +691,7 @@ export default function ChatThread({ customer, clientId, onBack, onCustomerDelet
       </div>
 
       {quizEnabled && (
-        <QuizPanel key={phone} open={quizOpen} onClose={() => setQuizOpen(false)} phone={phone} name={name}
+        <QuizPanel key={phone} open={quizOpen} onClose={() => setQuizOpen(false)} phone={phone} name={name} clientId={clientId}
           canSend={perms.can('chat.reply')} />
       )}
 

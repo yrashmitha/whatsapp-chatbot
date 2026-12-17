@@ -141,6 +141,12 @@ adminRouter.put('/portal', requirePermission('chat.reply'), async (req, res) => 
   catch (e) { fail(res, e); }
 });
 
+// body: { text }  empty text goes back to the standard wording
+adminRouter.put('/invite-text', requirePermission('chat.reply'), async (req, res) => {
+  try { await store.setInviteText(QUIZ_CLIENT, String(req.body?.text || '').trim().slice(0, 900)); res.json(await store.getPortal(QUIZ_CLIENT)); }
+  catch (e) { fail(res, e); }
+});
+
 adminRouter.put('/auto-nudge', requirePermission('chat.reply'), async (req, res) => {
   try { await store.setAutoNudge(QUIZ_CLIENT, !!req.body?.on); res.json(await store.getPortal(QUIZ_CLIENT)); }
   catch (e) { fail(res, e); }
@@ -171,6 +177,7 @@ adminRouter.post('/send', requirePermission('chat.reply'), async (req, res) => {
     await db.insertMessage(phone, text, 'bot', null, QUIZ_CLIENT, null, null, wamid, null,
                            { sentBy: req.user?.uid ?? null, sentManual: true });
     await store.markSent(session.token);
+    if (intro) await store.setInviteText(QUIZ_CLIENT, intro).catch(() => {});
     res.json({ ok: true, link });
   } catch (e) { fail(res, e); }
 });

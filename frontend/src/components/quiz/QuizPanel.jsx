@@ -25,7 +25,7 @@ function Row({ label, value }) {
 }
 
 export default function QuizPanel({ open, onClose, phone, name, canSend = true }) {
-  const [message, setMessage] = useState(DEFAULT_INVITE);
+  const [edited, setMessage] = useState(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const qc = useQueryClient();
@@ -37,6 +37,13 @@ export default function QuizPanel({ open, onClose, phone, name, canSend = true }
     refetchInterval: open ? 10_000 : false,
   });
   const q = data?.quiz;
+  // The wording last sent becomes the starting text; saved on the server so every device sees it.
+  const { data: settings } = useQuery({
+    queryKey: ['quiz-portal'],
+    queryFn: () => api.get('/quiz/portal').then(r => r.data),
+    enabled: open,
+  });
+  const message = edited ?? settings?.invite_text ?? DEFAULT_INVITE;
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['quiz-customer', phone] });
@@ -49,7 +56,7 @@ export default function QuizPanel({ open, onClose, phone, name, canSend = true }
     setBusy(true);
     try {
       const r = await api.post('/quiz/send', { phone, message, send });
-      if (send) toast.success('Quiz link sent');
+      if (send) { toast.success('Quiz link sent'); setMessage(null); qc.invalidateQueries({ queryKey: ['quiz-portal'] }); }
       else { await navigator.clipboard?.writeText(r.data.link); toast.success('Link copied'); }
       refresh();
     } catch (e) {
@@ -128,7 +135,17 @@ export default function QuizPanel({ open, onClose, phone, name, canSend = true }
                 <Button size="sm" onClick={() => run(true)} disabled={busy}>Send on WhatsApp</Button>
                 <Button size="sm" variant="ghost" onClick={() => run(false)} disabled={busy}>Copy link only</Button>
               </div>
-              <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>The personal link is added under your message.</div>
+              <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>
+                The personal link is added under your message. The wording you send is kept as the starting text next time.
+                {settings?.invite_text && (
+                  <button type="button" className="ml-1 underline bg-transparent border-0 cursor-pointer" style={{ color: 'var(--text-2)' }}
+                    onClick={async () => {
+                      await api.put('/quiz/invite-text', { text: '' });
+                      setMessage(null);
+                      qc.invalidateQueries({ queryKey: ['quiz-portal'] });
+                    }}>Use the original wording</button>
+                )}
+              </div>
             </div>}
           </>
         )}

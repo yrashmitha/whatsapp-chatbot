@@ -45,6 +45,7 @@ function ensureTable() {
         portal_to   DATE
       );
       ALTER TABLE quiz_settings ADD COLUMN IF NOT EXISTS auto_nudge BOOLEAN NOT NULL DEFAULT TRUE;
+      ALTER TABLE quiz_settings ADD COLUMN IF NOT EXISTS invite_text TEXT;
       ALTER TABLE quiz_sessions ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ;
       -- First Portal date; change it in the CRM. A cleared date stays cleared.
       INSERT INTO quiz_settings (client_id, portal_from, portal_to)
@@ -213,12 +214,12 @@ async function summary(clientId, days) {
 async function getPortal(clientId) {
   await ensureTable();
   const r = await pool.query(
-    `SELECT to_char(portal_from, 'YYYY-MM-DD') AS "from", to_char(portal_to, 'YYYY-MM-DD') AS "to", auto_nudge,
+    `SELECT to_char(portal_from, 'YYYY-MM-DD') AS "from", to_char(portal_to, 'YYYY-MM-DD') AS "to", auto_nudge, invite_text,
             COALESCE(portal_to, portal_from) < (NOW() AT TIME ZONE 'Asia/Colombo')::date AS past
        FROM quiz_settings WHERE client_id=$1`,
     [clientId]
   );
-  return r.rows[0] || { from: null, to: null, past: false, auto_nudge: true };
+  return r.rows[0] || { from: null, to: null, past: false, auto_nudge: true, invite_text: null };
 }
 
 async function setPortal(clientId, from, to) {
@@ -227,6 +228,16 @@ async function setPortal(clientId, from, to) {
     `INSERT INTO quiz_settings (client_id, portal_from, portal_to) VALUES ($1,$2,$3)
      ON CONFLICT (client_id) DO UPDATE SET portal_from = EXCLUDED.portal_from, portal_to = EXCLUDED.portal_to`,
     [clientId, from, to]
+  );
+}
+
+/** The wording last sent with a quiz link becomes the starting text next time. Empty clears it. */
+async function setInviteText(clientId, text) {
+  await ensureTable();
+  await pool.query(
+    `INSERT INTO quiz_settings (client_id, invite_text) VALUES ($1,$2)
+     ON CONFLICT (client_id) DO UPDATE SET invite_text = EXCLUDED.invite_text`,
+    [clientId, text || null]
   );
 }
 
@@ -271,4 +282,4 @@ async function releaseNudge(token) {
   await pool.query('UPDATE quiz_sessions SET nudged_at = NULL WHERE token=$1', [token]);
 }
 
-module.exports = { setAutoNudge, dueNudges, claimNudge, releaseNudge, getPortal, setPortal, getOrCreate, markSent, byToken, applyEvent, listForClient, detail, summary, statusOf };
+module.exports = { setInviteText, setAutoNudge, dueNudges, claimNudge, releaseNudge, getPortal, setPortal, getOrCreate, markSent, byToken, applyEvent, listForClient, detail, summary, statusOf };

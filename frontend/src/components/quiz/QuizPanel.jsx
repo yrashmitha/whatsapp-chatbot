@@ -10,9 +10,7 @@ import { STATUS, statusText } from './useQuiz';
 // Wording typed by the owner. He can still edit it before sending; the edited wording is remembered.
 const DEFAULT_INVITE = `ආයුබෝවන් 🙏🏽 ඔයාගේ ප්‍රශ්නය හරියට තේරුම් ගන්න අපිට පොඩි ප්‍රශ්න කිහිපයකට උත්තර දෙන්න. 🤍
 
-පහළ link එකෙන් ඒ ප්‍රශ්නවලට උත්තර දෙන්න.
-
-ඉවර කරලා පැය 2ක් ඇතුළත අපිට message කළොත් 10%ක වට්ටමක් ලැබෙනවා.`;
+පහළ link එකෙන් ඒ ප්‍රශ්නවලට උත්තර දෙන්න.`;
 
 const fmt = d => d ? new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Colombo', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
 

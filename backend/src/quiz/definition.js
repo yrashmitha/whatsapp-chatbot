@@ -77,6 +77,7 @@ function describe(answers = {}) {
   const seen = [].concat(answers.pv ?? []).map(n => CARDS[n]).filter(Boolean).join(', ');
   if (seen) rows.push({ step: 'pv', question: 'Opened the price side of', answer: seen });
   if (answers.lk === 1) rows.push({ step: 'lk', question: 'Opened "lock your slot with Rs 1,000"', answer: 'Yes' });
+  if (answers.ot === 1) rows.push({ step: 'ot', question: 'Tapped "see other packages" (price felt too high)', answer: 'Yes' });
   if (answers.sa === 1) rows.push({ step: 'sa', question: 'Opened "see all packages"', answer: 'Yes' });
   const pack = ['Private (Rs 5,000)', 'Premium (Rs 7,500)', 'Royal (Rs 12,500)'][answers.pk];
   if (pack) rows.push({ step: 'pk', question: 'Package button pressed', answer: pack });

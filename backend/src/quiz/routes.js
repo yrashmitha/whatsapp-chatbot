@@ -182,4 +182,36 @@ adminRouter.post('/send', requirePermission('chat.reply'), async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+// The nudge wording for one customer, built from their answers, so it can be read and edited before sending.
+adminRouter.get('/nudge/:phone', requirePermission('chat.reply'), async (req, res) => {
+  try {
+    const session = await store.getOrCreate(QUIZ_CLIENT, req.params.phone);
+    const text = require('./nudge').buildText(session.answers || {});
+    res.json({ text, nudged_at: session.nudged_at || null });
+  } catch (e) { fail(res, e); }
+});
+
+// body: { phone, text }  sends the nudge now, whatever the time of day, as long as WhatsApp will deliver it
+adminRouter.post('/nudge', requirePermission('chat.reply'), async (req, res) => {
+  const { phone } = req.body || {};
+  const text = String(req.body?.text || '').trim().slice(0, 1500);
+  if (!phone || !text) return res.status(400).json({ error: 'phone and text required' });
+  try {
+    const customer = await requireCustomer(phone, res);
+    if (!customer) return;
+    const last = customer.last_customer_message_at;
+    if (!last || Date.now() - new Date(last).getTime() >= 24 * 36e5) {
+      return res.status(409).json({ error: 'More than 24 hours since their last message, so WhatsApp will not deliver it.' });
+    }
+    const session = await store.getOrCreate(QUIZ_CLIENT, phone);
+    const client = await clientRouter.getClientById(QUIZ_CLIENT);
+    const wamid = await sendWhatsAppMessage(phone, text, client);
+    if (!wamid) return res.status(502).json({ error: 'WhatsApp did not accept the message' });
+    await db.insertMessage(phone, text, 'bot', null, QUIZ_CLIENT, null, null, wamid, null,
+                           { sentBy: req.user?.uid ?? null, sentManual: true });
+    await store.claimNudge(session.token).catch(() => {}); // so the automatic nudge does not send a second one
+    res.json({ ok: true });
+  } catch (e) { fail(res, e); }
+});
+
 module.exports = { publicRouter, adminRouter, linkFor, QUIZ_CLIENT };

@@ -27,6 +27,7 @@ function Row({ label, value }) {
 export default function QuizPanel({ open, onClose, phone, name, canSend = true }) {
   const [edited, setMessage] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [nudge, setNudge] = useState(null); // null = closed, string = editable nudge text
   const toast = useToast();
   const qc = useQueryClient();
 
@@ -49,6 +50,27 @@ export default function QuizPanel({ open, onClose, phone, name, canSend = true }
     qc.invalidateQueries({ queryKey: ['quiz-customer', phone] });
     qc.invalidateQueries({ queryKey: ['quiz-sessions'] });
     qc.invalidateQueries({ queryKey: ['messages', phone] });
+  };
+
+  const openNudge = async () => {
+    setBusy(true);
+    try {
+      const r = await api.get(`/quiz/nudge/${phone}`);
+      setNudge(r.data.text || '');
+      if (r.data.nudged_at) toast.success('A nudge was already sent to this person. You can send another.');
+    } catch (e) { toast.error(e?.response?.data?.error || 'Could not build the nudge'); }
+    finally { setBusy(false); }
+  };
+  const sendNudge = async () => {
+    if (!confirm(`Send this nudge to ${name || phone} on WhatsApp now?`)) return;
+    setBusy(true);
+    try {
+      await api.post('/quiz/nudge', { phone, text: nudge });
+      toast.success('Nudge sent');
+      setNudge(null);
+      refresh();
+    } catch (e) { toast.error(e?.response?.data?.error || 'Could not send the nudge'); }
+    finally { setBusy(false); }
   };
 
   const run = async (send) => {
@@ -118,6 +140,26 @@ export default function QuizPanel({ open, onClose, phone, name, canSend = true }
                 ))}
               </div>
             )}
+
+            {canSend && q && <div className="flex flex-col gap-2">
+              <div className="text-xs font-semibold" style={{ color: 'var(--text-2)' }}>Nudge message</div>
+              {nudge === null ? (
+                <div><Button size="sm" variant="ghost" onClick={openNudge} disabled={busy}>Write the nudge for this person</Button></div>
+              ) : (
+                <>
+                  <textarea value={nudge} onChange={e => setNudge(e.target.value)} rows={9} maxLength={1500}
+                    className="w-full text-sm rounded-lg p-2 outline-none"
+                    style={{ background: 'var(--bg-base)', color: 'var(--text-1)', border: '1px solid var(--border)' }} />
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={sendNudge} disabled={busy || !nudge.trim()}>Send nudge now</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setNudge(null)} disabled={busy}>Cancel</Button>
+                  </div>
+                  <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>
+                    Built from their answers. You can edit it before sending. It only goes if they messaged you in the last 24 hours.
+                  </div>
+                </>
+              )}
+            </div>}
 
             {canSend && <div className="flex flex-col gap-2">
               <div className="text-xs font-semibold" style={{ color: 'var(--text-2)' }}>
